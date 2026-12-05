@@ -387,7 +387,7 @@ def optimize(
         result = optimization_service.optimize_checked(
             payload.code,
             mode=payload.mode,
-            allow_unverified=(payload.source == "web"),
+            allow_unverified=payload.source in ("web", "android"),
         )
     except TypeError:
         result = optimization_service.optimize_checked(payload.code)
