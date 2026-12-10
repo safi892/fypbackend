@@ -243,6 +243,14 @@ def analyze(
     if not validation.valid:
         raise HTTPException(status_code=422, detail=validation.message)
 
+    try:
+        from app.core.database import get_cached_response
+        cached = get_cached_response("analyze", payload.code)
+        if cached:
+            return AnalyzeResponse.model_validate_json(cached)
+    except Exception:
+        pass
+
     # Phase 3 — deterministic static analysis (cheap; feeds the rule-based
     # services below, never a model prompt).
     analysis = static_analyze(payload.code, language=payload.language)
@@ -344,6 +352,17 @@ def analyze(
             explanation=response.explanation,
             source=payload.source,
         )
+        try:
+            from app.core.database import increment_user_stat
+            increment_user_stat(user.id, "analyze_count")
+        except Exception:
+            pass
+
+    try:
+        from app.core.database import set_cached_response
+        set_cached_response("analyze", payload.code, response.model_dump_json())
+    except Exception:
+        pass
 
     return response
 
@@ -374,6 +393,15 @@ def optimize(
     :return: the code to show plus the evidence for it.
     :raises HTTPException: 401 if unauthenticated.
     """
+    user = require_user(authorization)
+
+    try:
+        from app.core.database import get_cached_response
+        cached = get_cached_response("optimize", payload.code)
+        if cached:
+            return OptimizeResponse.model_validate_json(cached)
+    except Exception:
+        pass
     user = None
     if payload.source != "web":
         user = require_user(authorization)
@@ -559,6 +587,17 @@ def optimize(
             explanation=explanation_text,
             source=payload.source,
         )
+        try:
+            from app.core.database import increment_user_stat
+            increment_user_stat(user.id, "optimize_count")
+        except Exception:
+            pass
+
+    try:
+        from app.core.database import set_cached_response
+        set_cached_response("optimize", payload.code, response.model_dump_json())
+    except Exception:
+        pass
 
     return response
 
@@ -585,6 +624,15 @@ def analyze_history(
     :raises HTTPException: 401 if unauthenticated.
     """
     user = require_user(authorization)
+
+    try:
+        from app.core.database import get_cached_response
+        cached = get_cached_response("optimize", payload.code)
+        if cached:
+            return OptimizeResponse.model_validate_json(cached)
+    except Exception:
+        pass
+    user = require_user(authorization)
     items, total = list_history(user_id=user.id, limit=limit, offset=offset)
     return HistoryListResponse(items=items, total=total, limit=limit, offset=offset)
 
@@ -610,3 +658,24 @@ def analyze_history_detail(
     if entry is None:
         raise HTTPException(status_code=404, detail="History entry not found")
     return entry
+
+
+@router.post("/deduplicate")
+def deduplicate(payload: dict) -> dict:
+    """Detect and remove duplicate code blocks across multiple submitted files."""
+    from app.services.deduplication_service import deduplicate_files
+
+    files = payload.get("files")
+    if not isinstance(files, list) or not files:
+        raise HTTPException(status_code=400, detail="Request must include a non-empty 'files' list")
+    return deduplicate_files(files)
+
+
+@router.get("/users/top")
+def top_users(sort_by: str = "total", limit: int = 10) -> dict:
+    """Return top users sorted by total, optimize, or analyze counts."""
+    from app.core.database import get_top_users
+
+    if sort_by not in ("total", "optimize", "analyze"):
+        sort_by = "total"
+    return {"sort_by": sort_by, "users": get_top_users(sort_by=sort_by, limit=limit)}

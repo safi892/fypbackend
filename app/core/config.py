@@ -161,7 +161,8 @@ LLAMA_MODEL_PATH = _resolve_llama_model_path()
 # Threads for llama-server. 0 lets it choose.
 LLAMA_THREADS = int(os.getenv("LLAMA_THREADS", "8"))
 LLAMA_CONTEXT = int(os.getenv("LLAMA_CONTEXT", "4096"))
-LLAMA_TIMEOUT = float(os.getenv("LLAMA_TIMEOUT", "180"))
+_raw_llama_timeout = os.getenv("LLAMA_TIMEOUT", "").strip()
+LLAMA_TIMEOUT: float | None = float(_raw_llama_timeout) if _raw_llama_timeout and float(_raw_llama_timeout) > 0 else None
 LLAMA_MAX_NEW_TOKENS = int(os.getenv("LLAMA_MAX_NEW_TOKENS", "900"))
 # Chunk budget for whole-file annotation. Matches the training distribution:
 # the model saw functions of roughly fifteen lines and answers those best.

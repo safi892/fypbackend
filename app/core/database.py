@@ -1,5 +1,7 @@
+import hashlib
 import sqlite3
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.core.config import DB_PATH
@@ -31,7 +33,9 @@ def initialize_database() -> None:
                     email TEXT NOT NULL UNIQUE,
                     password_salt TEXT NOT NULL,
                     password_hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    analyze_count INTEGER NOT NULL DEFAULT 0,
+                    optimize_count INTEGER NOT NULL DEFAULT 0
                 )
                 """
             )
@@ -91,5 +95,96 @@ def initialize_database() -> None:
                 CREATE INDEX IF NOT EXISTS idx_analysis_history_created_at
                 ON analysis_history (created_at)
                 """
+            )
+            user_cols = {row["name"] for row in connection.execute("PRAGMA table_info(users)").fetchall()}
+            if "analyze_count" not in user_cols:
+                connection.execute("ALTER TABLE users ADD COLUMN analyze_count INTEGER NOT NULL DEFAULT 0")
+            if "optimize_count" not in user_cols:
+                connection.execute("ALTER TABLE users ADD COLUMN optimize_count INTEGER NOT NULL DEFAULT 0")
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS response_cache (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    endpoint TEXT NOT NULL,
+                    code_hash TEXT NOT NULL,
+                    response_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE (endpoint, code_hash)
+                )
+                """
+            )
+            connection.commit()
+
+
+def increment_user_stat(user_id: int, field: str) -> None:
+    if field not in ("analyze_count", "optimize_count"):
+        return
+    with _DB_LOCK:
+        with get_db_connection() as connection:
+            connection.execute(
+                f"UPDATE users SET {field} = {field} + 1 WHERE id = ?",
+                (user_id,),
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS response_cache (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    endpoint TEXT NOT NULL,
+                    code_hash TEXT NOT NULL,
+                    response_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE (endpoint, code_hash)
+                )
+                """
+            )
+            connection.commit()
+
+
+def get_top_users(sort_by: str = "total", limit: int = 10) -> list[dict]:
+    order_expr = {
+        "analyze": "analyze_count DESC, optimize_count DESC",
+        "optimize": "optimize_count DESC, analyze_count DESC",
+    }.get(sort_by, "(analyze_count + optimize_count) DESC, optimize_count DESC")
+    with _DB_LOCK:
+        with get_db_connection() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT id, name, analyze_count, optimize_count,
+                       (analyze_count + optimize_count) AS total_count
+                FROM users
+                ORDER BY {order_expr}, id ASC
+                LIMIT ?
+                """,
+                (max(1, min(limit, 100)),),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+
+def _hash_code(code: str) -> str:
+    return hashlib.sha256(code.strip().encode("utf-8")).hexdigest()
+
+
+def get_cached_response(endpoint: str, code: str) -> str | None:
+    code_hash = _hash_code(code)
+    with _DB_LOCK:
+        with get_db_connection() as connection:
+            row = connection.execute(
+                "SELECT response_json FROM response_cache WHERE endpoint = ? AND code_hash = ?",
+                (endpoint, code_hash),
+            ).fetchone()
+            return row["response_json"] if row else None
+
+
+def set_cached_response(endpoint: str, code: str, response_json: str) -> None:
+    code_hash = _hash_code(code)
+    now = datetime.now(timezone.utc).isoformat()
+    with _DB_LOCK:
+        with get_db_connection() as connection:
+            connection.execute(
+                """
+                INSERT OR REPLACE INTO response_cache (endpoint, code_hash, response_json, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (endpoint, code_hash, response_json, now),
             )
             connection.commit()
