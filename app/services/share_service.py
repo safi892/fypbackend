@@ -208,6 +208,44 @@ def list_sent(user_id: int, limit: int, offset: int) -> tuple[list[ShareItem], i
     return [_to_item(row) for row in rows], int(total)
 
 
+def _people_counts(
+    connection, user_id: int, *, received: bool
+) -> list[SharePersonCount]:
+    """Per-counterparty share counts for one direction.
+
+    received=True groups by sender (people who shared with me); False groups by
+    recipient (people I shared with). One function so both lists always differ
+    only by direction, never by counting logic.
+    """
+    if received:
+        counterparty, where = "s.sender_id", "s.recipient_id = ? AND s.deleted_by_recipient = 0"
+    else:
+        counterparty, where = "s.recipient_id", "s.sender_id = ? AND s.deleted_by_sender = 0"
+    rows = connection.execute(
+        f"""
+        SELECT {counterparty} AS user_id, u.name AS name, COUNT(*) AS share_count,
+               SUM(s.read_at IS NULL) AS unread_count,
+               SUM(s.read_at IS NOT NULL) AS read_count
+        FROM code_shares s JOIN users u ON u.id = {counterparty}
+        WHERE {where}
+        GROUP BY {counterparty}, u.name
+        ORDER BY share_count DESC, MAX(s.created_at) DESC
+        LIMIT 100
+        """,
+        (user_id,),
+    ).fetchall()
+    return [
+        SharePersonCount(
+            user_id=int(r["user_id"]),
+            name=r["name"],
+            share_count=int(r["share_count"]),
+            unread_count=int(r["unread_count"]),
+            read_count=int(r["read_count"]),
+        )
+        for r in rows
+    ]
+
+
 def share_stats(user_id: int) -> ShareStatsResponse:
     """Distinct-counterparty counts for both directions, computed by the API.
 
@@ -233,44 +271,8 @@ def share_stats(user_id: int) -> ShareStatsResponse:
                 (user_id, user_id, user_id, user_id, user_id),
             ).fetchone()
 
-            received = connection.execute(
-                """
-                SELECT s.sender_id AS user_id, u.name AS name, COUNT(*) AS share_count,
-                       SUM(s.read_at IS NULL) AS unread_count,
-                       SUM(s.read_at IS NOT NULL) AS read_count
-                FROM code_shares s JOIN users u ON u.id = s.sender_id
-                WHERE s.recipient_id = ? AND s.deleted_by_recipient = 0
-                GROUP BY s.sender_id, u.name
-                ORDER BY share_count DESC, MAX(s.created_at) DESC
-                LIMIT 100
-                """,
-                (user_id,),
-            ).fetchall()
-            sent = connection.execute(
-                """
-                SELECT s.recipient_id AS user_id, u.name AS name, COUNT(*) AS share_count,
-                       SUM(s.read_at IS NULL) AS unread_count,
-                       SUM(s.read_at IS NOT NULL) AS read_count
-                FROM code_shares s JOIN users u ON u.id = s.recipient_id
-                WHERE s.sender_id = ? AND s.deleted_by_sender = 0
-                GROUP BY s.recipient_id, u.name
-                ORDER BY share_count DESC, MAX(s.created_at) DESC
-                LIMIT 100
-                """,
-                (user_id,),
-            ).fetchall()
-
-    def _people(rows) -> list[SharePersonCount]:
-        return [
-            SharePersonCount(
-                user_id=int(r["user_id"]),
-                name=r["name"],
-                share_count=int(r["share_count"]),
-                unread_count=int(r["unread_count"]),
-                read_count=int(r["read_count"]),
-            )
-            for r in rows
-        ]
+            received_from = _people_counts(connection, user_id, received=True)
+            sent_to = _people_counts(connection, user_id, received=False)
 
     return ShareStatsResponse(
         received_from_users=int(row["received_from_users"]),
@@ -278,8 +280,8 @@ def share_stats(user_id: int) -> ShareStatsResponse:
         unread_received=int(row["unread_received"]),
         sent_to_users=int(row["sent_to_users"]),
         sent_total=int(row["sent_total"]),
-        received_from=_people(received),
-        sent_to=_people(sent),
+        received_from=received_from,
+        sent_to=sent_to,
     )
 
 
