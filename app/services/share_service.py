@@ -15,7 +15,13 @@ from fastapi import HTTPException
 
 from app.core.database import get_db_connection, get_db_lock
 from app.schemas.auth import AuthUser
-from app.schemas.share import CreateShareRequest, ShareItem, ShareRecipient, ShareStatsResponse
+from app.schemas.share import (
+    CreateShareRequest,
+    ShareItem,
+    SharePersonCount,
+    ShareRecipient,
+    ShareStatsResponse,
+)
 
 MAX_SHARES_PER_HOUR = 30
 MAX_UNREAD_PER_RECIPIENT = 200
@@ -227,12 +233,53 @@ def share_stats(user_id: int) -> ShareStatsResponse:
                 (user_id, user_id, user_id, user_id, user_id),
             ).fetchone()
 
+            received = connection.execute(
+                """
+                SELECT s.sender_id AS user_id, u.name AS name, COUNT(*) AS share_count,
+                       SUM(s.read_at IS NULL) AS unread_count,
+                       SUM(s.read_at IS NOT NULL) AS read_count
+                FROM code_shares s JOIN users u ON u.id = s.sender_id
+                WHERE s.recipient_id = ? AND s.deleted_by_recipient = 0
+                GROUP BY s.sender_id, u.name
+                ORDER BY share_count DESC, MAX(s.created_at) DESC
+                LIMIT 100
+                """,
+                (user_id,),
+            ).fetchall()
+            sent = connection.execute(
+                """
+                SELECT s.recipient_id AS user_id, u.name AS name, COUNT(*) AS share_count,
+                       SUM(s.read_at IS NULL) AS unread_count,
+                       SUM(s.read_at IS NOT NULL) AS read_count
+                FROM code_shares s JOIN users u ON u.id = s.recipient_id
+                WHERE s.sender_id = ? AND s.deleted_by_sender = 0
+                GROUP BY s.recipient_id, u.name
+                ORDER BY share_count DESC, MAX(s.created_at) DESC
+                LIMIT 100
+                """,
+                (user_id,),
+            ).fetchall()
+
+    def _people(rows) -> list[SharePersonCount]:
+        return [
+            SharePersonCount(
+                user_id=int(r["user_id"]),
+                name=r["name"],
+                share_count=int(r["share_count"]),
+                unread_count=int(r["unread_count"]),
+                read_count=int(r["read_count"]),
+            )
+            for r in rows
+        ]
+
     return ShareStatsResponse(
         received_from_users=int(row["received_from_users"]),
         received_total=int(row["received_total"]),
         unread_received=int(row["unread_received"]),
         sent_to_users=int(row["sent_to_users"]),
         sent_total=int(row["sent_total"]),
+        received_from=_people(received),
+        sent_to=_people(sent),
     )
 
 

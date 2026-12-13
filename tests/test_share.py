@@ -146,6 +146,14 @@ def test_share_stats_counts_distinct_users_both_ways(client: TestClient) -> None
     assert body["received_from_users"] == 1  # Carol
     assert body["received_total"] == 1
     assert body["unread_received"] == 1
+    # Per-user lists for the Settings screen: name + how many shares with them.
+    assert body["sent_to"] == [
+        {"user_id": bob_id, "name": "Bob", "share_count": 2, "unread_count": 2, "read_count": 0},
+        {"user_id": carol_id, "name": "Carol", "share_count": 1, "unread_count": 1, "read_count": 0},
+    ]
+    assert body["received_from"] == [
+        {"user_id": carol_id, "name": "Carol", "share_count": 1, "unread_count": 1, "read_count": 0}
+    ]
 
     # Bob sees the mirror image, and stats require auth.
     bob = client.get("/shares/stats", headers=bob_headers).json()

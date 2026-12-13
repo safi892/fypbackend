@@ -60,6 +60,16 @@ class ShareListResponse(BaseModel):
     offset: int
 
 
+class SharePersonCount(BaseModel):
+    """One counterparty and how many shares exist with them (API-computed)."""
+
+    user_id: int
+    name: str
+    share_count: int
+    unread_count: int
+    read_count: int
+
+
 class ShareStatsResponse(BaseModel):
     """How many distinct users are on each side of the caller's sharing."""
 
@@ -68,6 +78,8 @@ class ShareStatsResponse(BaseModel):
     unread_received: int
     sent_to_users: int
     sent_total: int
+    received_from: list[SharePersonCount] = Field(default_factory=list)
+    sent_to: list[SharePersonCount] = Field(default_factory=list)
 
 
 class ShareActionResponse(BaseModel):
