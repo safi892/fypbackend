@@ -19,6 +19,7 @@ from app.core.database import initialize_database
 from app.routers.analyze import router as analyze_router
 from app.routers.auth import router as auth_router
 from app.routers.health import router as ready_router
+from app.routers.share import router as share_router
 
 app = FastAPI(title="Code Analyzer API", version="0.2.0")
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -65,4 +66,5 @@ def startup_event() -> None:
 
 app.include_router(analyze_router)
 app.include_router(auth_router)
+app.include_router(share_router)
 app.include_router(ready_router)

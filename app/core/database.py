@@ -19,6 +19,8 @@ def get_db_connection() -> sqlite3.Connection:
 
     connection = sqlite3.connect(path, check_same_thread=False)
     connection.row_factory = sqlite3.Row
+    # SQLite ignores ON DELETE CASCADE unless enabled per connection.
+    connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
 
@@ -101,6 +103,49 @@ def initialize_database() -> None:
                 connection.execute("ALTER TABLE users ADD COLUMN analyze_count INTEGER NOT NULL DEFAULT 0")
             if "optimize_count" not in user_cols:
                 connection.execute("ALTER TABLE users ADD COLUMN optimize_count INTEGER NOT NULL DEFAULT 0")
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS code_shares (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sender_id INTEGER NOT NULL,
+                    recipient_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    language TEXT NOT NULL DEFAULT 'cpp',
+                    code TEXT NOT NULL,
+                    note TEXT,
+                    explanation TEXT,
+                    commented_code TEXT,
+                    created_at TEXT NOT NULL,
+                    read_at TEXT,
+                    deleted_by_sender INTEGER NOT NULL DEFAULT 0,
+                    deleted_by_recipient INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE CASCADE,
+                    FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE
+                )
+                """
+            )
+            # Idempotent migration: shares created before these columns existed
+            # simply have no saved analysis, and the reader falls back to code.
+            share_cols = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(code_shares)").fetchall()
+            }
+            if "explanation" not in share_cols:
+                connection.execute("ALTER TABLE code_shares ADD COLUMN explanation TEXT")
+            if "commented_code" not in share_cols:
+                connection.execute("ALTER TABLE code_shares ADD COLUMN commented_code TEXT")
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_code_shares_recipient
+                ON code_shares (recipient_id, created_at)
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_code_shares_sender
+                ON code_shares (sender_id, created_at)
+                """
+            )
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS response_cache (

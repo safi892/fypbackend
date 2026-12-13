@@ -10,13 +10,22 @@ fixed email would collide with a previous run's registration (409).
 
 from __future__ import annotations
 
+import os
+import tempfile
 import uuid
 from collections.abc import Iterator
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.main import app
+# Point the app at a throwaway database *before* it is imported. Without this
+# every test run registers its users in app.db, and the real share picker fills
+# up with hundreds of "Tester" accounts that a real user then has to scroll.
+_TEST_DB = os.path.join(tempfile.mkdtemp(prefix="review-tests-"), "test.db")
+os.environ["DB_PATH"] = _TEST_DB
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
 
 
 @pytest.fixture

@@ -1,0 +1,298 @@
+"""Code sharing between users.
+
+Problem solved: a user can hand a snippet to another account without sending it
+outside the app. Each share is a row with a copy of the code, so it survives the
+sender deleting their history and the recipient never needs access to it.
+
+Deletion is per side: deleting hides the share for you only, and the row is
+removed once both sides deleted it. ``ON DELETE CASCADE`` on the user foreign
+keys is enforced because ``get_db_connection`` enables ``PRAGMA foreign_keys``.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException
+
+from app.core.database import get_db_connection, get_db_lock
+from app.schemas.auth import AuthUser
+from app.schemas.share import CreateShareRequest, ShareItem, ShareRecipient, ShareStatsResponse
+
+MAX_SHARES_PER_HOUR = 30
+MAX_UNREAD_PER_RECIPIENT = 200
+
+_SELECT_ITEM = """
+    SELECT s.id, s.sender_id, s.recipient_id, s.title, s.language, s.code, s.note, s.explanation,
+           s.commented_code, s.created_at, s.read_at,
+           u.name AS sender_name, r.name AS recipient_name
+    FROM code_shares s
+    JOIN users u ON u.id = s.sender_id
+    JOIN users r ON r.id = s.recipient_id
+"""
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _to_item(row) -> ShareItem:
+    return ShareItem(
+        id=int(row["id"]),
+        sender_id=int(row["sender_id"]),
+        sender_name=row["sender_name"],
+        recipient_id=int(row["recipient_id"]),
+        recipient_name=row["recipient_name"],
+        title=row["title"],
+        language=row["language"],
+        code=row["code"],
+        note=row["note"],
+        explanation=row["explanation"],
+        commented_code=row["commented_code"],
+        created_at=row["created_at"],
+        read_at=row["read_at"],
+    )
+
+
+def list_recipients(
+    user_id: int, query: str | None = None, limit: int = 50
+) -> list[ShareRecipient]:
+    """Searchable directory of every other user, newest accounts first.
+
+    Names only: the picker needs an id and a label, not an address. Server-side
+    search matters here because a real database has more users than one screen
+    can list, so a client-side filter over the first page would hide people.
+    """
+    sql = "SELECT id, name FROM users WHERE id != ?"
+    params: list[object] = [user_id]
+    if query and query.strip():
+        sql += " AND name LIKE ?"
+        params.append(f"%{query.strip()}%")
+    sql += " ORDER BY id DESC LIMIT ?"
+    params.append(limit)
+
+    with get_db_lock():
+        with get_db_connection() as connection:
+            rows = connection.execute(sql, params).fetchall()
+
+    return [ShareRecipient(id=int(row["id"]), name=row["name"]) for row in rows]
+
+
+def create_share(sender: AuthUser, payload: CreateShareRequest) -> ShareItem:
+    """Store a copy of ``payload.code`` in the recipient's inbox.
+
+    :raises HTTPException: 404 for an unknown recipient, 400 for a self-share,
+        429 when the sender is over the hourly limit or the inbox is full.
+    """
+    note = payload.note.strip() if payload.note and payload.note.strip() else None
+    created_at = _utc_now().isoformat()
+
+    with get_db_lock():
+        with get_db_connection() as connection:
+            recipient = connection.execute(
+                "SELECT id, name FROM users WHERE id = ?", (payload.recipient_id,)
+            ).fetchone()
+            if recipient is None:
+                raise HTTPException(status_code=404, detail="User not found")
+
+            recipient_id = int(recipient["id"])
+            if recipient_id == sender.id:
+                raise HTTPException(status_code=400, detail="You cannot share code with yourself")
+
+            cutoff = (_utc_now() - timedelta(hours=1)).isoformat()
+            recent = connection.execute(
+                "SELECT COUNT(*) AS count FROM code_shares WHERE sender_id = ? AND created_at >= ?",
+                (sender.id, cutoff),
+            ).fetchone()["count"]
+            if int(recent) >= MAX_SHARES_PER_HOUR:
+                raise HTTPException(
+                    status_code=429, detail="Too many shares in the last hour. Try again later."
+                )
+
+            unread = connection.execute(
+                """
+                SELECT COUNT(*) AS count FROM code_shares
+                WHERE recipient_id = ? AND read_at IS NULL AND deleted_by_recipient = 0
+                """,
+                (recipient_id,),
+            ).fetchone()["count"]
+            if int(unread) >= MAX_UNREAD_PER_RECIPIENT:
+                raise HTTPException(status_code=429, detail="Recipient inbox is full")
+
+            cursor = connection.execute(
+                """
+                INSERT INTO code_shares
+                (sender_id, recipient_id, title, language, code, note, explanation,
+                 commented_code, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sender.id,
+                    recipient_id,
+                    payload.title.strip(),
+                    payload.language,
+                    payload.code,
+                    note,
+                    payload.explanation,
+                    payload.commented_code,
+                    created_at,
+                ),
+            )
+            share_id = int(cursor.lastrowid) if cursor.lastrowid is not None else 0
+            connection.commit()
+
+    return ShareItem(
+        id=share_id,
+        sender_id=sender.id,
+        sender_name=sender.name,
+        recipient_id=recipient_id,
+        recipient_name=recipient["name"],
+        title=payload.title.strip(),
+        language=payload.language,
+        code=payload.code,
+        note=note,
+        explanation=payload.explanation,
+        commented_code=payload.commented_code,
+        created_at=created_at,
+        read_at=None,
+    )
+
+
+def list_inbox(user_id: int, limit: int, offset: int) -> tuple[list[ShareItem], int]:
+    with get_db_lock():
+        with get_db_connection() as connection:
+            total = connection.execute(
+                """
+                SELECT COUNT(*) AS count FROM code_shares
+                WHERE recipient_id = ? AND deleted_by_recipient = 0
+                """,
+                (user_id,),
+            ).fetchone()["count"]
+            rows = connection.execute(
+                _SELECT_ITEM
+                + """
+                WHERE s.recipient_id = ? AND s.deleted_by_recipient = 0
+                ORDER BY s.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (user_id, limit, offset),
+            ).fetchall()
+
+    return [_to_item(row) for row in rows], int(total)
+
+
+def list_sent(user_id: int, limit: int, offset: int) -> tuple[list[ShareItem], int]:
+    with get_db_lock():
+        with get_db_connection() as connection:
+            total = connection.execute(
+                """
+                SELECT COUNT(*) AS count FROM code_shares
+                WHERE sender_id = ? AND deleted_by_sender = 0
+                """,
+                (user_id,),
+            ).fetchone()["count"]
+            rows = connection.execute(
+                _SELECT_ITEM
+                + """
+                WHERE s.sender_id = ? AND s.deleted_by_sender = 0
+                ORDER BY s.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (user_id, limit, offset),
+            ).fetchall()
+
+    return [_to_item(row) for row in rows], int(total)
+
+
+def share_stats(user_id: int) -> ShareStatsResponse:
+    """Distinct-counterparty counts for both directions, computed by the API.
+
+    The client only displays these numbers; it never derives them from a page.
+    Deleted-on-my-side rows do not count, matching the inbox/sent lists.
+    """
+    with get_db_lock():
+        with get_db_connection() as connection:
+            row = connection.execute(
+                """
+                SELECT
+                  (SELECT COUNT(DISTINCT sender_id) FROM code_shares
+                    WHERE recipient_id = ? AND deleted_by_recipient = 0) AS received_from_users,
+                  (SELECT COUNT(*) FROM code_shares
+                    WHERE recipient_id = ? AND deleted_by_recipient = 0) AS received_total,
+                  (SELECT COUNT(*) FROM code_shares
+                    WHERE recipient_id = ? AND deleted_by_recipient = 0 AND read_at IS NULL) AS unread_received,
+                  (SELECT COUNT(DISTINCT recipient_id) FROM code_shares
+                    WHERE sender_id = ? AND deleted_by_sender = 0) AS sent_to_users,
+                  (SELECT COUNT(*) FROM code_shares
+                    WHERE sender_id = ? AND deleted_by_sender = 0) AS sent_total
+                """,
+                (user_id, user_id, user_id, user_id, user_id),
+            ).fetchone()
+
+    return ShareStatsResponse(
+        received_from_users=int(row["received_from_users"]),
+        received_total=int(row["received_total"]),
+        unread_received=int(row["unread_received"]),
+        sent_to_users=int(row["sent_to_users"]),
+        sent_total=int(row["sent_total"]),
+    )
+
+
+def mark_read(user_id: int, share_id: int) -> ShareItem:
+    """Mark a share as read. Recipient only; the sender gets 404."""
+    with get_db_lock():
+        with get_db_connection() as connection:
+            row = connection.execute(
+                _SELECT_ITEM
+                + """
+                WHERE s.id = ? AND s.recipient_id = ? AND s.deleted_by_recipient = 0
+                """,
+                (share_id, user_id),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Share not found")
+
+            if row["read_at"] is None:
+                read_at = _utc_now().isoformat()
+                connection.execute(
+                    "UPDATE code_shares SET read_at = ? WHERE id = ?", (read_at, share_id)
+                )
+                connection.commit()
+                row = dict(row)
+                row["read_at"] = read_at
+
+    return _to_item(row)
+
+
+def delete_share(user_id: int, share_id: int) -> None:
+    """Hide the share for this side; hard-delete once both sides removed it."""
+    with get_db_lock():
+        with get_db_connection() as connection:
+            row = connection.execute(
+                """
+                SELECT sender_id, recipient_id, deleted_by_sender, deleted_by_recipient
+                FROM code_shares WHERE id = ?
+                """,
+                (share_id,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Share not found")
+
+            is_sender = int(row["sender_id"]) == user_id
+            is_recipient = int(row["recipient_id"]) == user_id
+            if not is_sender and not is_recipient:
+                raise HTTPException(status_code=404, detail="Share not found")
+
+            deleted_by_sender = 1 if is_sender else int(row["deleted_by_sender"])
+            deleted_by_recipient = 1 if is_recipient else int(row["deleted_by_recipient"])
+
+            if deleted_by_sender and deleted_by_recipient:
+                connection.execute("DELETE FROM code_shares WHERE id = ?", (share_id,))
+            else:
+                connection.execute(
+                    """
+                    UPDATE code_shares
+                    SET deleted_by_sender = ?, deleted_by_recipient = ?
+                    WHERE id = ?
+                    """,
+                    (deleted_by_sender, deleted_by_recipient, share_id),
+                )
+            connection.commit()

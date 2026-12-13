@@ -1,0 +1,74 @@
+"""Request/response shapes for sharing code between users.
+
+Problem solved: the client needs one stable contract for sending code and for
+listing what is waiting in the recipient's inbox. Sender email is deliberately
+absent: the recipient only learns a display name, not an address.
+"""
+
+from pydantic import BaseModel, Field
+
+
+class CreateShareRequest(BaseModel):
+    recipient_id: int = Field(..., gt=0, description="User id from GET /shares/recipients")
+    title: str = Field(..., min_length=1, max_length=200, description="File name")
+    language: str = Field(default="cpp", max_length=20, description="Language hint")
+    code: str = Field(..., min_length=1, max_length=200_000, description="Source code")
+    note: str | None = Field(default=None, max_length=500, description="Optional message")
+    explanation: str | None = Field(
+        default=None,
+        max_length=20_000,
+        description="The sender's analysis explanation, so the reader sees the same result",
+    )
+    commented_code: str | None = Field(
+        default=None,
+        max_length=400_000,
+        description="The sender's annotated code, so the reader sees the same result",
+    )
+
+
+class ShareRecipient(BaseModel):
+    """A selectable recipient. Deliberately no email: the directory shows names."""
+
+    id: int
+    name: str
+
+
+class ShareRecipientsResponse(BaseModel):
+    recipients: list[ShareRecipient]
+
+
+class ShareItem(BaseModel):
+    id: int
+    sender_id: int
+    sender_name: str
+    recipient_id: int
+    recipient_name: str
+    title: str
+    language: str
+    code: str
+    note: str | None = None
+    explanation: str | None = Field(default=None, description="Sender's analysis, if shared")
+    commented_code: str | None = Field(default=None, description="Sender's annotated code")
+    created_at: str
+    read_at: str | None = Field(default=None, description="Set when the recipient read it")
+
+
+class ShareListResponse(BaseModel):
+    items: list[ShareItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class ShareStatsResponse(BaseModel):
+    """How many distinct users are on each side of the caller's sharing."""
+
+    received_from_users: int
+    received_total: int
+    unread_received: int
+    sent_to_users: int
+    sent_total: int
+
+
+class ShareActionResponse(BaseModel):
+    message: str
