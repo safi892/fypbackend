@@ -270,7 +270,13 @@ async function runAnalysis() {
   try {
     const data = await request('/analyze', { code: submittedCode, language: 'cpp', output_language: submittedLanguage, source: 'web' }, 600000);
     if (typeof data.explanation !== 'string' || typeof data.commented_code !== 'string' || typeof data.needs_review !== 'boolean') throw new Error('The server returned an incomplete analysis. Please try again.');
-    result = data;
+    let defects = null;
+    try {
+      defects = await request('/defects', { code: submittedCode }, 60000);
+    } catch {
+      defects = null;
+    }
+    result = defects ? { ...data, defects } : data;
     // Populate Explanation & Commented Code
     $('explanation').textContent = data.explanation || 'No explanation was returned for this snippet.';
     $('commented-code').textContent = data.commented_code || 'No commented code was returned.';
