@@ -46,7 +46,10 @@ def _verify_password(password: str, salt: str, password_hash: str) -> bool:
 def _create_session(connection: sqlite3.Connection, user_id: int) -> str:
     token = secrets.token_urlsafe(32)
     created_at = _utc_now().isoformat()
-    expires_at = (_utc_now() + timedelta(hours=SESSION_TTL_HOURS)).isoformat()
+    if SESSION_TTL_HOURS <= 0:
+        expires_at = "9999-12-31T23:59:59+00:00"
+    else:
+        expires_at = (_utc_now() + timedelta(hours=SESSION_TTL_HOURS)).isoformat()
     connection.execute(
         "INSERT INTO sessions (user_id, token, created_at, expires_at) VALUES (?, ?, ?, ?)",
         (user_id, token, created_at, expires_at),
@@ -81,13 +84,14 @@ def _get_user_from_session(token: str) -> AuthUser:
             if session is None:
                 raise HTTPException(status_code=401, detail="Invalid session")
 
-            expires_at = datetime.fromisoformat(session["expires_at"])
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=UTC)
-            if expires_at <= _utc_now():
-                connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
-                connection.commit()
-                raise HTTPException(status_code=401, detail="Session expired")
+            if SESSION_TTL_HOURS > 0:
+                expires_at = datetime.fromisoformat(session["expires_at"])
+                if expires_at.tzinfo is None:
+                    expires_at = expires_at.replace(tzinfo=UTC)
+                if expires_at <= _utc_now():
+                    connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
+                    connection.commit()
+                    raise HTTPException(status_code=401, detail="Session expired")
 
             return AuthUser(id=int(session["id"]), name=session["name"], email=session["email"])
 

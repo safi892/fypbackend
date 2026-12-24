@@ -119,6 +119,8 @@ def initialize_database() -> None:
                     read_at TEXT,
                     deleted_by_sender INTEGER NOT NULL DEFAULT 0,
                     deleted_by_recipient INTEGER NOT NULL DEFAULT 0,
+                    parent_share_id INTEGER REFERENCES code_shares (id) ON DELETE SET NULL,
+                    returned_at TEXT,
                     FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE CASCADE,
                     FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE
                 )
@@ -134,10 +136,20 @@ def initialize_database() -> None:
                 connection.execute("ALTER TABLE code_shares ADD COLUMN explanation TEXT")
             if "commented_code" not in share_cols:
                 connection.execute("ALTER TABLE code_shares ADD COLUMN commented_code TEXT")
+            if "parent_share_id" not in share_cols:
+                connection.execute("ALTER TABLE code_shares ADD COLUMN parent_share_id INTEGER")
+            if "returned_at" not in share_cols:
+                connection.execute("ALTER TABLE code_shares ADD COLUMN returned_at TEXT")
             connection.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_code_shares_recipient
                 ON code_shares (recipient_id, created_at)
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_code_shares_parent
+                ON code_shares (parent_share_id)
                 """
             )
             connection.execute(

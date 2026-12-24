@@ -5,7 +5,7 @@ listing what is waiting in the recipient's inbox. Sender email is deliberately
 absent: the recipient only learns a display name, not an address.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class CreateShareRequest(BaseModel):
@@ -24,6 +24,26 @@ class CreateShareRequest(BaseModel):
         max_length=400_000,
         description="The sender's annotated code, so the reader sees the same result",
     )
+
+
+class ReturnShareRequest(BaseModel):
+    """Send an updated copy of a shared snippet back to the original sender."""
+
+    code: str = Field(..., min_length=1, max_length=200_000, description="Updated source code")
+    note: str | None = Field(default=None, max_length=500, description="Optional message")
+    explanation: str | None = Field(
+        default=None, max_length=20_000, description="Analysis of the updated code"
+    )
+    commented_code: str | None = Field(
+        default=None, max_length=400_000, description="Annotated updated code"
+    )
+
+    @field_validator("code")
+    @classmethod
+    def code_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("code must not be blank")
+        return value
 
 
 class ShareRecipient(BaseModel):
@@ -51,6 +71,18 @@ class ShareItem(BaseModel):
     commented_code: str | None = Field(default=None, description="Sender's annotated code")
     created_at: str
     read_at: str | None = Field(default=None, description="Set when the recipient read it")
+    parent_share_id: int | None = Field(
+        default=None, description="The share this one answers (set on returned code)"
+    )
+    parent_title: str | None = Field(
+        default=None, description="Title of the share this one answers, if it still exists"
+    )
+    returned_at: str | None = Field(
+        default=None, description="Set when the recipient sent updated code back"
+    )
+    returned_by_name: str | None = Field(
+        default=None, description="Latest person who returned updated code on this share"
+    )
 
 
 class ShareListResponse(BaseModel):

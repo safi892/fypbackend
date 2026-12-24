@@ -17,6 +17,7 @@ from app.core.database import get_db_connection, get_db_lock
 from app.schemas.auth import AuthUser
 from app.schemas.share import (
     CreateShareRequest,
+    ReturnShareRequest,
     ShareItem,
     SharePersonCount,
     ShareRecipient,
@@ -28,7 +29,11 @@ MAX_UNREAD_PER_RECIPIENT = 200
 
 _SELECT_ITEM = """
     SELECT s.id, s.sender_id, s.recipient_id, s.title, s.language, s.code, s.note, s.explanation,
-           s.commented_code, s.created_at, s.read_at,
+           s.commented_code, s.created_at, s.read_at, s.parent_share_id, s.returned_at,
+           (SELECT p.title FROM code_shares p WHERE p.id = s.parent_share_id) AS parent_title,
+           (SELECT ru.name FROM code_shares c JOIN users ru ON ru.id = c.sender_id
+            WHERE c.parent_share_id = s.id
+            ORDER BY c.id DESC LIMIT 1) AS returned_by_name,
            u.name AS sender_name, r.name AS recipient_name
     FROM code_shares s
     JOIN users u ON u.id = s.sender_id
@@ -55,6 +60,10 @@ def _to_item(row) -> ShareItem:
         commented_code=row["commented_code"],
         created_at=row["created_at"],
         read_at=row["read_at"],
+        parent_share_id=row["parent_share_id"],
+        parent_title=row["parent_title"],
+        returned_at=row["returned_at"],
+        returned_by_name=row["returned_by_name"],
     )
 
 
@@ -82,6 +91,29 @@ def list_recipients(
     return [ShareRecipient(id=int(row["id"]), name=row["name"]) for row in rows]
 
 
+def _check_limits(connection, sender_id: int, recipient_id: int) -> None:
+    """Enforce the hourly send cap and the recipient's unread inbox cap."""
+    cutoff = (_utc_now() - timedelta(hours=1)).isoformat()
+    recent = connection.execute(
+        "SELECT COUNT(*) AS count FROM code_shares WHERE sender_id = ? AND created_at >= ?",
+        (sender_id, cutoff),
+    ).fetchone()["count"]
+    if int(recent) >= MAX_SHARES_PER_HOUR:
+        raise HTTPException(
+            status_code=429, detail="Too many shares in the last hour. Try again later."
+        )
+
+    unread = connection.execute(
+        """
+        SELECT COUNT(*) AS count FROM code_shares
+        WHERE recipient_id = ? AND read_at IS NULL AND deleted_by_recipient = 0
+        """,
+        (recipient_id,),
+    ).fetchone()["count"]
+    if int(unread) >= MAX_UNREAD_PER_RECIPIENT:
+        raise HTTPException(status_code=429, detail="Recipient inbox is full")
+
+
 def create_share(sender: AuthUser, payload: CreateShareRequest) -> ShareItem:
     """Store a copy of ``payload.code`` in the recipient's inbox.
 
@@ -103,25 +135,7 @@ def create_share(sender: AuthUser, payload: CreateShareRequest) -> ShareItem:
             if recipient_id == sender.id:
                 raise HTTPException(status_code=400, detail="You cannot share code with yourself")
 
-            cutoff = (_utc_now() - timedelta(hours=1)).isoformat()
-            recent = connection.execute(
-                "SELECT COUNT(*) AS count FROM code_shares WHERE sender_id = ? AND created_at >= ?",
-                (sender.id, cutoff),
-            ).fetchone()["count"]
-            if int(recent) >= MAX_SHARES_PER_HOUR:
-                raise HTTPException(
-                    status_code=429, detail="Too many shares in the last hour. Try again later."
-                )
-
-            unread = connection.execute(
-                """
-                SELECT COUNT(*) AS count FROM code_shares
-                WHERE recipient_id = ? AND read_at IS NULL AND deleted_by_recipient = 0
-                """,
-                (recipient_id,),
-            ).fetchone()["count"]
-            if int(unread) >= MAX_UNREAD_PER_RECIPIENT:
-                raise HTTPException(status_code=429, detail="Recipient inbox is full")
+            _check_limits(connection, sender.id, recipient_id)
 
             cursor = connection.execute(
                 """
@@ -160,6 +174,68 @@ def create_share(sender: AuthUser, payload: CreateShareRequest) -> ShareItem:
         created_at=created_at,
         read_at=None,
     )
+
+
+def return_share(user: AuthUser, share_id: int, payload: ReturnShareRequest) -> ShareItem:
+    """Send updated code back to the original sender as a linked share.
+
+    Only the current recipient of a share can return it. The return is a new
+    row in the opposite direction with ``parent_share_id`` set, so the sender
+    sees it as an unread inbox item and can keep the conversation going.
+
+    :raises HTTPException: 404 if the caller is not the share's recipient,
+        429 when limits are exceeded.
+    """
+    note = payload.note.strip() if payload.note and payload.note.strip() else None
+    created_at = _utc_now().isoformat()
+
+    with get_db_lock():
+        with get_db_connection() as connection:
+            parent = connection.execute(
+                _SELECT_ITEM
+                + """
+                WHERE s.id = ? AND s.recipient_id = ? AND s.deleted_by_recipient = 0
+                """,
+                (share_id, user.id),
+            ).fetchone()
+            if parent is None:
+                raise HTTPException(status_code=404, detail="Share not found")
+
+            recipient_id = int(parent["sender_id"])
+            _check_limits(connection, user.id, recipient_id)
+
+            cursor = connection.execute(
+                """
+                INSERT INTO code_shares
+                (sender_id, recipient_id, title, language, code, note, explanation,
+                 commented_code, created_at, parent_share_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user.id,
+                    recipient_id,
+                    parent["title"],
+                    parent["language"],
+                    payload.code,
+                    note,
+                    payload.explanation,
+                    payload.commented_code,
+                    created_at,
+                    share_id,
+                ),
+            )
+            new_id = int(cursor.lastrowid) if cursor.lastrowid is not None else 0
+            connection.execute(
+                "UPDATE code_shares SET returned_at = ? WHERE id = ?",
+                (created_at, share_id),
+            )
+            connection.commit()
+
+            row = connection.execute(
+                _SELECT_ITEM + " WHERE s.id = ?", (new_id,)
+            ).fetchone()
+
+    return _to_item(row)
 
 
 def list_inbox(user_id: int, limit: int, offset: int) -> tuple[list[ShareItem], int]:

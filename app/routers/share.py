@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, Query
 from app.core.security import bearer_scheme
 from app.schemas.share import (
     CreateShareRequest,
+    ReturnShareRequest,
     ShareActionResponse,
     ShareItem,
     ShareListResponse,
@@ -24,6 +25,7 @@ from app.services.share_service import (
     list_recipients,
     list_sent,
     mark_read,
+    return_share,
     share_stats,
 )
 
@@ -115,6 +117,21 @@ def mark_share_read(
     """Mark a received share as read. Only the recipient can do this."""
     user = require_user(authorization)
     return mark_read(user.id, share_id)
+
+
+@router.post(
+    "/{share_id}/return",
+    response_model=ShareItem,
+    dependencies=[Depends(bearer_scheme)],
+)
+def return_updated_code(
+    share_id: int,
+    payload: ReturnShareRequest,
+    authorization: str | None = Header(default=None),
+) -> ShareItem:
+    """Send updated code back to the share's original sender (recipient only)."""
+    user = require_user(authorization)
+    return return_share(user, share_id, payload)
 
 
 @router.delete(

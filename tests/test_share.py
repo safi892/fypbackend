@@ -190,3 +190,81 @@ def test_share_hourly_limit(client: TestClient, monkeypatch) -> None:
     payload = _payload(recipient_id)
     assert client.post("/shares", headers=sender_headers, json=payload).status_code == 200
     assert client.post("/shares", headers=sender_headers, json=payload).status_code == 429
+
+
+def test_return_share_round_trip_and_multiple_rounds(client: TestClient) -> None:
+    alice_headers, alice_id = _register(client, "Alice")
+    bob_headers, bob_id = _register(client, "Bob")
+    carol_headers, _ = _register(client, "Carol")
+
+    created = client.post("/shares", headers=alice_headers, json=_payload(bob_id))
+    assert created.status_code == 200, created.text
+    original_id = created.json()["id"]
+
+    # Only the recipient can return; the sender, a stranger and anonymous callers get 404/401.
+    updated = {"code": "int main() { return 1; }", "note": "fixed return value"}
+    assert client.post(f"/shares/{original_id}/return", json=updated).status_code == 401
+    assert client.post(
+        f"/shares/{original_id}/return", headers=alice_headers, json=updated
+    ).status_code == 404
+    assert client.post(
+        f"/shares/{original_id}/return", headers=carol_headers, json=updated
+    ).status_code == 404
+
+    returned = client.post(f"/shares/{original_id}/return", headers=bob_headers, json=updated)
+    assert returned.status_code == 200, returned.text
+    body = returned.json()
+    assert body["sender_id"] == bob_id and body["recipient_id"] == alice_id
+    assert body["code"] == "int main() { return 1; }"
+    assert body["note"] == "fixed return value"
+    assert body["parent_share_id"] == original_id
+    assert body["parent_title"] == "main.cpp"
+    assert body["title"] == "main.cpp"
+    assert body["read_at"] is None
+
+    # Alice gets the returned code as an unread inbox item, so the UI shows a signal.
+    inbox = client.get("/shares/inbox", headers=alice_headers).json()
+    assert inbox["total"] == 1
+    assert inbox["items"][0]["id"] == body["id"]
+    assert inbox["items"][0]["read_at"] is None
+    assert inbox["items"][0]["parent_share_id"] == original_id
+
+    # Alice's sent list shows who returned updated code on the original share.
+    sent = client.get("/shares/sent", headers=alice_headers).json()
+    original = next(item for item in sent["items"] if item["id"] == original_id)
+    assert original["returned_at"] is not None
+    assert original["returned_by_name"] == "Bob"
+
+    # Multiple rounds: Alice answers Bob's returned item, linked to it.
+    reply = client.post(
+        f"/shares/{body['id']}/return",
+        headers=alice_headers,
+        json={"code": "int main() { return 2; }"},
+    )
+    assert reply.status_code == 200, reply.text
+    reply_body = reply.json()
+    assert reply_body["recipient_id"] == bob_id
+    assert reply_body["parent_share_id"] == body["id"]
+
+    # Deleting the parent share on the recipient's side blocks further returns.
+    assert client.delete(f"/shares/{original_id}", headers=bob_headers).status_code == 200
+    assert client.post(
+        f"/shares/{original_id}/return", headers=bob_headers, json=updated
+    ).status_code == 404
+
+
+def test_return_share_applies_same_limits(client: TestClient, monkeypatch) -> None:
+    recipient_headers, recipient_id = _register(client, "Recipient")
+    sender_headers, _ = _register(client, "Sender")
+
+    share = client.post("/shares", headers=sender_headers, json=_payload(recipient_id))
+    assert share.status_code == 200
+    share_id = share.json()["id"]
+
+    monkeypatch.setattr(share_service, "MAX_SHARES_PER_HOUR", 0)
+    blocked = client.post(
+        f"/shares/{share_id}/return",
+        headers=recipient_headers,
+        json={"code": "int main() { return 0; }"},
+    )
+    assert blocked.status_code == 429
