@@ -22,6 +22,7 @@ from app.schemas.share import (
     SharePersonCount,
     ShareRecipient,
     ShareStatsResponse,
+    ShareUpdateItem,
 )
 
 MAX_SHARES_PER_HOUR = 30
@@ -31,9 +32,10 @@ _SELECT_ITEM = """
     SELECT s.id, s.sender_id, s.recipient_id, s.title, s.language, s.code, s.note, s.explanation,
            s.commented_code, s.created_at, s.read_at, s.parent_share_id, s.returned_at,
            (SELECT p.title FROM code_shares p WHERE p.id = s.parent_share_id) AS parent_title,
-           (SELECT ru.name FROM code_shares c JOIN users ru ON ru.id = c.sender_id
-            WHERE c.parent_share_id = s.id
-            ORDER BY c.id DESC LIMIT 1) AS returned_by_name,
+           (SELECT uu.name FROM code_share_updates cu
+            JOIN users uu ON uu.id = cu.updated_by
+            WHERE cu.share_id = s.id
+            ORDER BY cu.id DESC LIMIT 1) AS returned_by_name,
            u.name AS sender_name, r.name AS recipient_name
     FROM code_shares s
     JOIN users u ON u.id = s.sender_id
@@ -177,65 +179,121 @@ def create_share(sender: AuthUser, payload: CreateShareRequest) -> ShareItem:
 
 
 def return_share(user: AuthUser, share_id: int, payload: ReturnShareRequest) -> ShareItem:
-    """Send updated code back to the original sender as a linked share.
+    """Update an existing share in place and record the change in update history.
 
-    Only the current recipient of a share can return it. The return is a new
-    row in the opposite direction with ``parent_share_id`` set, so the sender
-    sees it as an unread inbox item and can keep the conversation going.
+    Both the original sender and the recipient can update the share as long as
+    they have not deleted their copy. ``sender_id``, ``recipient_id``, ``title``,
+    and ``read_at`` are preserved so both sides keep seeing the same share item.
 
-    :raises HTTPException: 404 if the caller is not the share's recipient,
-        429 when limits are exceeded.
+    :raises HTTPException: 404 if the caller is not a participant (or deleted
+        their copy), 429 when the hourly limit is exceeded.
     """
     note = payload.note.strip() if payload.note and payload.note.strip() else None
-    created_at = _utc_now().isoformat()
+    updated_at = _utc_now().isoformat()
 
     with get_db_lock():
         with get_db_connection() as connection:
-            parent = connection.execute(
+            existing = connection.execute(
                 _SELECT_ITEM
                 + """
-                WHERE s.id = ? AND s.recipient_id = ? AND s.deleted_by_recipient = 0
+                WHERE s.id = ?
+                  AND (
+                    (s.sender_id = ? AND s.deleted_by_sender = 0)
+                    OR (s.recipient_id = ? AND s.deleted_by_recipient = 0)
+                  )
                 """,
-                (share_id, user.id),
+                (share_id, user.id, user.id),
             ).fetchone()
-            if parent is None:
+            if existing is None:
                 raise HTTPException(status_code=404, detail="Share not found")
 
-            recipient_id = int(parent["sender_id"])
-            _check_limits(connection, user.id, recipient_id)
+            cutoff = (_utc_now() - timedelta(hours=1)).isoformat()
+            recent = connection.execute(
+                "SELECT COUNT(*) AS count FROM code_share_updates WHERE updated_by = ? AND created_at >= ?",
+                (user.id, cutoff),
+            ).fetchone()["count"]
+            if int(recent) >= MAX_SHARES_PER_HOUR:
+                raise HTTPException(
+                    status_code=429, detail="Too many updates in the last hour. Try again later."
+                )
 
-            cursor = connection.execute(
+            connection.execute(
                 """
-                INSERT INTO code_shares
-                (sender_id, recipient_id, title, language, code, note, explanation,
-                 commented_code, created_at, parent_share_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                UPDATE code_shares
+                SET code = ?,
+                    note = ?,
+                    explanation = ?,
+                    commented_code = ?,
+                    returned_at = ?
+                WHERE id = ?
                 """,
                 (
-                    user.id,
-                    recipient_id,
-                    parent["title"],
-                    parent["language"],
                     payload.code,
                     note,
                     payload.explanation,
                     payload.commented_code,
-                    created_at,
+                    updated_at,
                     share_id,
                 ),
             )
-            new_id = int(cursor.lastrowid) if cursor.lastrowid is not None else 0
             connection.execute(
-                "UPDATE code_shares SET returned_at = ? WHERE id = ?",
-                (created_at, share_id),
+                """
+                INSERT INTO code_share_updates (share_id, updated_by, code, note, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (share_id, user.id, payload.code, note, updated_at),
             )
             connection.commit()
 
             row = connection.execute(
-                _SELECT_ITEM + " WHERE s.id = ?", (new_id,)
+                _SELECT_ITEM + " WHERE s.id = ?", (share_id,)
             ).fetchone()
 
     return _to_item(row)
+
+
+def list_share_updates(user_id: int, share_id: int) -> list[ShareUpdateItem]:
+    """Return update history for a share (newest first) for its participants."""
+    with get_db_lock():
+        with get_db_connection() as connection:
+            share = connection.execute(
+                """
+                SELECT id FROM code_shares
+                WHERE id = ?
+                  AND (
+                    (sender_id = ? AND deleted_by_sender = 0)
+                    OR (recipient_id = ? AND deleted_by_recipient = 0)
+                  )
+                """,
+                (share_id, user_id, user_id),
+            ).fetchone()
+            if share is None:
+                raise HTTPException(status_code=404, detail="Share not found")
+
+            rows = connection.execute(
+                """
+                SELECT cu.id, cu.share_id, cu.updated_by, u.name AS updated_by_name,
+                       cu.code, cu.note, cu.created_at
+                FROM code_share_updates cu
+                JOIN users u ON u.id = cu.updated_by
+                WHERE cu.share_id = ?
+                ORDER BY cu.id DESC
+                """,
+                (share_id,),
+            ).fetchall()
+
+    return [
+        ShareUpdateItem(
+            id=int(row["id"]),
+            share_id=int(row["share_id"]),
+            updated_by=int(row["updated_by"]),
+            updated_by_name=row["updated_by_name"],
+            code=row["code"],
+            note=row["note"],
+            created_at=row["created_at"],
+        )
+        for row in rows
+    ]
 
 
 def list_inbox(user_id: int, limit: int, offset: int) -> tuple[list[ShareItem], int]:

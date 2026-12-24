@@ -16,6 +16,7 @@ from app.schemas.share import (
     ShareListResponse,
     ShareRecipientsResponse,
     ShareStatsResponse,
+    ShareUpdateHistoryResponse,
 )
 from app.services.auth_service import require_user
 from app.services.share_service import (
@@ -24,6 +25,7 @@ from app.services.share_service import (
     list_inbox,
     list_recipients,
     list_sent,
+    list_share_updates,
     mark_read,
     return_share,
     share_stats,
@@ -129,9 +131,25 @@ def return_updated_code(
     payload: ReturnShareRequest,
     authorization: str | None = Header(default=None),
 ) -> ShareItem:
-    """Send updated code back to the share's original sender (recipient only)."""
+    """Update a shared snippet in place and record the change in history.
+    Both the sender and recipient can call this while their copy exists."""
     user = require_user(authorization)
     return return_share(user, share_id, payload)
+
+
+@router.get(
+    "/{share_id}/history",
+    response_model=ShareUpdateHistoryResponse,
+    dependencies=[Depends(bearer_scheme)],
+)
+def share_update_history(
+    share_id: int,
+    authorization: str | None = Header(default=None),
+) -> ShareUpdateHistoryResponse:
+    """Return update history for a share (sender or recipient only)."""
+    user = require_user(authorization)
+    updates = list_share_updates(user.id, share_id)
+    return ShareUpdateHistoryResponse(share_id=share_id, updates=updates)
 
 
 @router.delete(

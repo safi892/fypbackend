@@ -201,56 +201,70 @@ def test_return_share_round_trip_and_multiple_rounds(client: TestClient) -> None
     assert created.status_code == 200, created.text
     original_id = created.json()["id"]
 
-    # Only the recipient can return; the sender, a stranger and anonymous callers get 404/401.
+    # Stranger and anonymous callers cannot update or read history; blank code is 422.
     updated = {"code": "int main() { return 1; }", "note": "fixed return value"}
     assert client.post(f"/shares/{original_id}/return", json=updated).status_code == 401
     assert client.post(
-        f"/shares/{original_id}/return", headers=alice_headers, json=updated
-    ).status_code == 404
-    assert client.post(
         f"/shares/{original_id}/return", headers=carol_headers, json=updated
     ).status_code == 404
+    assert client.get(f"/shares/{original_id}/history", headers=carol_headers).status_code == 404
+    assert client.post(
+        f"/shares/{original_id}/return", headers=bob_headers, json={"code": "   "}
+    ).status_code == 422
 
+    # Recipient updates the SAME share in place (same id, sender/recipient unchanged).
     returned = client.post(f"/shares/{original_id}/return", headers=bob_headers, json=updated)
     assert returned.status_code == 200, returned.text
     body = returned.json()
-    assert body["sender_id"] == bob_id and body["recipient_id"] == alice_id
+    assert body["id"] == original_id
+    assert body["sender_id"] == alice_id and body["recipient_id"] == bob_id
     assert body["code"] == "int main() { return 1; }"
     assert body["note"] == "fixed return value"
-    assert body["parent_share_id"] == original_id
-    assert body["parent_title"] == "main.cpp"
     assert body["title"] == "main.cpp"
-    assert body["read_at"] is None
+    assert body["returned_at"] is not None
+    assert body["returned_by_name"] == "Bob"
 
-    # Alice gets the returned code as an unread inbox item, so the UI shows a signal.
+    # Alice does NOT receive a duplicate row in her inbox.
     inbox = client.get("/shares/inbox", headers=alice_headers).json()
-    assert inbox["total"] == 1
-    assert inbox["items"][0]["id"] == body["id"]
-    assert inbox["items"][0]["read_at"] is None
-    assert inbox["items"][0]["parent_share_id"] == original_id
+    assert inbox["total"] == 0
 
-    # Alice's sent list shows who returned updated code on the original share.
+    # Alice's sent list shows the same share with the new code and Bob as updater.
     sent = client.get("/shares/sent", headers=alice_headers).json()
-    original = next(item for item in sent["items"] if item["id"] == original_id)
-    assert original["returned_at"] is not None
-    assert original["returned_by_name"] == "Bob"
+    assert sent["total"] == 1
+    assert sent["items"][0]["id"] == original_id
+    assert sent["items"][0]["code"] == "int main() { return 1; }"
+    assert sent["items"][0]["returned_at"] is not None
+    assert sent["items"][0]["returned_by_name"] == "Bob"
 
-    # Multiple rounds: Alice answers Bob's returned item, linked to it.
+    # Sender (Alice) can also update the same share in place.
     reply = client.post(
-        f"/shares/{body['id']}/return",
+        f"/shares/{original_id}/return",
         headers=alice_headers,
-        json={"code": "int main() { return 2; }"},
+        json={"code": "int main() { return 2; }", "note": "tweaked again"},
     )
     assert reply.status_code == 200, reply.text
     reply_body = reply.json()
-    assert reply_body["recipient_id"] == bob_id
-    assert reply_body["parent_share_id"] == body["id"]
+    assert reply_body["id"] == original_id
+    assert reply_body["code"] == "int main() { return 2; }"
+    assert reply_body["returned_by_name"] == "Alice"
 
-    # Deleting the parent share on the recipient's side blocks further returns.
+    # Update history lists both updates newest-first with updater names and code.
+    history = client.get(f"/shares/{original_id}/history", headers=bob_headers)
+    assert history.status_code == 200, history.text
+    updates = history.json()["updates"]
+    assert len(updates) == 2
+    assert updates[0]["updated_by_name"] == "Alice"
+    assert updates[0]["code"] == "int main() { return 2; }"
+    assert updates[0]["note"] == "tweaked again"
+    assert updates[1]["updated_by_name"] == "Bob"
+    assert updates[1]["code"] == "int main() { return 1; }"
+
+    # Deleting the share on Bob's side blocks him from further updates or history.
     assert client.delete(f"/shares/{original_id}", headers=bob_headers).status_code == 200
     assert client.post(
         f"/shares/{original_id}/return", headers=bob_headers, json=updated
     ).status_code == 404
+    assert client.get(f"/shares/{original_id}/history", headers=bob_headers).status_code == 404
 
 
 def test_return_share_applies_same_limits(client: TestClient, monkeypatch) -> None:

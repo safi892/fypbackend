@@ -114,5 +114,22 @@ class ShareStatsResponse(BaseModel):
     sent_to: list[SharePersonCount] = Field(default_factory=list)
 
 
+class ShareUpdateItem(BaseModel):
+    """One recorded update to a shared snippet."""
+
+    id: int
+    share_id: int
+    updated_by: int
+    updated_by_name: str
+    code: str
+    note: str | None = None
+    created_at: str
+
+
+class ShareUpdateHistoryResponse(BaseModel):
+    share_id: int
+    updates: list[ShareUpdateItem]
+
+
 class ShareActionResponse(BaseModel):
     message: str

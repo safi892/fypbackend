@@ -160,6 +160,26 @@ def initialize_database() -> None:
             )
             connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS code_share_updates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    share_id INTEGER NOT NULL,
+                    updated_by INTEGER NOT NULL,
+                    code TEXT NOT NULL,
+                    note TEXT,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (share_id) REFERENCES code_shares (id) ON DELETE CASCADE,
+                    FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE CASCADE
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_code_share_updates_share
+                ON code_share_updates (share_id, id DESC)
+                """
+            )
+            connection.execute(
+                """
                 CREATE TABLE IF NOT EXISTS response_cache (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     endpoint TEXT NOT NULL,
