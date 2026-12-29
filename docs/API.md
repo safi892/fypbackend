@@ -17,6 +17,8 @@ The playground is a zero-build, single-page interface served directly by the bac
 - Language switcher for English vs. Roman Urdu.
 - Preloaded code examples and copy buttons.
 
+**Current limitation:** the playground calls `/optimize` without an authorization header, while the handler currently requires a bearer token. The analysis flow is available without login, but the playground's Optimize request currently fails authentication.
+
 ### 2. Interactive Swagger / OpenAPI Documentation
 Open your browser to:
 ```text
@@ -39,12 +41,32 @@ You can test every endpoint directly using the interactive **"Try it out"** butt
 | `GET` | `/ready` | No | Comprehensive readiness probe (compiler, llama-server, model) |
 | `POST` | `/validate-code` | No | Fast C++ syntax validation & quick-fix suggestions |
 | `POST` | `/analyze` | Optional | Code commenting, function docstrings & explanation |
-| `POST` | `/optimize` | Optional for `web` | Verified optimization & recursion-to-loop conversion |
+| `POST` | `/optimize` | Yes (`Bearer`) | Rewrite proposal with execution/structural checks; inspect `verified` |
 | `POST` | `/auth/register` | No | Register a new user |
 | `POST` | `/auth/login` | No | Login and obtain a session Bearer token |
 | `GET` | `/auth/me` | Yes (`Bearer`) | Fetch current authenticated user profile |
 | `POST` | `/auth/logout` | Yes (`Bearer`) | Invalidate session token |
 | `GET` | `/analyze/history`| Yes (`Bearer`) | Paginated user code analysis history |
+| `GET` | `/analyze/history/{id}` | Yes (`Bearer`) | Single history entry by id |
+| `POST` | `/defects` | No | Deterministic defect report (compiler, cppcheck, parse tree, optional runtime) |
+| `GET` | `/users/top` | No | Leaderboard by total/optimize/analyze counts |
+| `POST` | `/deduplicate` | No | Remove duplicate functions across multiple files |
+| `POST` | `/shares` | Yes (`Bearer`) | Send code to another user |
+| `GET` | `/shares/recipients` | Yes (`Bearer`) | Recipient directory (searchable, names only) |
+| `GET` | `/shares/stats` | Yes (`Bearer`) | Per-user share counts in both directions |
+| `GET` | `/shares/inbox` | Yes (`Bearer`) | Code sent to me |
+| `GET` | `/shares/sent` | Yes (`Bearer`) | Code I sent |
+| `POST` | `/shares/{id}/read` | Yes (`Bearer`) | Mark a received share read |
+| `POST` | `/shares/{id}/return` | Yes (`Bearer`) | Update a shared snippet in place + record history |
+| `GET` | `/shares/{id}/history` | Yes (`Bearer`) | Who/when/what of each update to a share |
+| `DELETE` | `/shares/{id}` | Yes (`Bearer`) | Soft-delete share for this side |
+| `POST` | `/quizzes` | Yes (`Bearer`) | Create a quiz and assign it to students |
+| `GET` | `/quizzes/created` | Yes (`Bearer`) | Quizzes I created |
+| `GET` | `/quizzes/assigned` | Yes (`Bearer`) | Quizzes assigned to me |
+| `GET` | `/quizzes/{id}` | Yes (`Bearer`) | Quiz detail + my submission |
+| `POST` | `/quizzes/{id}/submit` | Yes (`Bearer`) | Submit C++ solution (auto-evaluated) |
+| `GET` | `/quizzes/{id}/report` | Yes (`Bearer`) | Teacher report with latest submission per student |
+| `GET` | `/quizzes/{id}/report/{student_id}/history` | Yes (`Bearer`) | Teacher-only submission attempt history for one student |
 
 ---
 
@@ -142,7 +164,7 @@ Runs deterministic static analysis, Tree-Sitter parsing, and model inference to 
    - `Inputs`: Parameters accepted (e.g. `int a[], int n`), or `None (takes no parameters)`.
    - `Process`: How the algorithm executes (e.g., loops, recursion, helper calls, conditional updates).
    - `Returns`: Return type (e.g. `int` or `void (no return value)`).
-2. **Inline Comments**: Line-by-line comments verifying operations.
+2. **Inline Comments**: Line-anchored explanations of selected statements. Anchoring checks placement, not whether a generated comment is factually correct.
 3. **High-Level Explanation**: Prose describing Purpose, Inputs, Outputs, and Algorithm.
 4. **Safety & Review Signals**: Flags indicating if comments were dropped or refuted.
 
@@ -195,6 +217,8 @@ To associate the analysis with an authenticated user account, pass the Bearer to
 Authorization: Bearer <session-token>
 ```
 
+A cache hit returns before the history write, so a cached `/analyze` response may not create a new history entry.
+
 #### cURL
 ```bash
 curl -s -X POST http://localhost:8000/analyze \
@@ -210,7 +234,7 @@ curl -s -X POST http://localhost:8000/analyze \
 ## 4. Code Optimization & Recursion-to-Loop Conversion
 
 ### `POST /optimize`
-Transforms recursive or suboptimal C++ code into verified iterative implementations (using stacks, loops, or dynamic programming). The backend validates semantic equivalence by compiling both original and transformed functions and executing them against test inputs.
+Proposes a C++ rewrite (for example, recursion to iteration) and checks it where possible by compiling the original and candidate and comparing outputs on generated inputs. Passing these finite tests is not a proof for every possible input. If execution comparison is unavailable, a structural fallback may return a candidate with `verified: false`; inspect `changed`, `verified`, and `note` before presenting it as equivalent. The compiler path is not a security sandbox.
 
 #### Request Body
 ```json
@@ -225,7 +249,7 @@ Transforms recursive or suboptimal C++ code into verified iterative implementati
 | --- | --- | --- | --- | --- |
 | `code` | string | Yes | — | C++ source code to optimize. |
 | `mode` | string | No | `"optimize"` | `"iterate"` (convert recursion to loop/stack) or `"optimize"` (general speedup). |
-| `source` | string | No | `"web"` | Set to `"web"` for playground testing without authentication, or provide `Authorization` header. |
+| `source` | string | No | `"web"` | Client/platform label. The current handler still requires a valid `Authorization: Bearer <token>` header, even when `source` is `"web"`. |
 
 #### Response (`200 OK`)
 ```json
@@ -261,15 +285,20 @@ Transforms recursive or suboptimal C++ code into verified iterative implementati
 ```
 
 #### cURL
+Optimization currently requires a token from `/auth/register` or `/auth/login`:
+
 ```bash
 curl -s -X POST http://localhost:8000/optimize \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <session-token>" \
   -d '{
     "code": "int sum(int n) {\n    if (n <= 0) return 0;\n    return n + sum(n - 1);\n}",
     "mode": "iterate",
     "source": "web"
   }'
 ```
+
+The `source: "web"` branch in the handler does not currently bypass its initial authentication check; the docs reflect the behavior that actually runs.
 
 ---
 
@@ -426,11 +455,142 @@ Authorization: Bearer <session_token>
 
 ---
 
-## 6. Client Code Implementations
+## 6. Code Sharing
+
+Full detail: `docs/features/06-sharing.md` in the Android repo and
+`docs/SHARING.md`. Router: `app/routers/share.py`, service: `app/services/share_service.py`.
+
+### `POST /shares`
+
+Send a copy of `code` to another account. The recipient always sees the sender's display
+name (never email). Errors: 400 self-share, 404 unknown recipient, 429 hourly cap
+(`MAX_SHARES_PER_HOUR`) or recipient unread cap (`MAX_UNREAD_PER_RECIPIENT`).
+
+| Field | Rule |
+|-------|------|
+| `recipient_id` | > 0, must exist |
+| `title` | 1–200 chars |
+| `language` | ≤ 20 chars, default `cpp` |
+| `code` | 1–200,000 chars |
+| `note` | ≤ 500 chars, optional |
+| `explanation` | ≤ 20,000 chars, optional |
+| `commented_code` | ≤ 400,000 chars, optional |
+
+### `POST /shares/{id}/return`
+
+Update a shared snippet **in place** — both the sender and the recipient may call it.
+Updates `code`, `note`, `explanation`, `commented_code` and `returned_at`. Everything else
+(`id`, `sender_id`, `recipient_id`, `title`, `created_at`, `read_at`) is preserved. Every
+update also appends a row to `code_share_updates`; the share itself is mutated.
+
+| Field | Rule |
+|-------|------|
+| `code` | 1–200,000 chars, must not be blank |
+| `note` | ≤ 500 chars, optional |
+| `explanation` | ≤ 20,000 chars, optional |
+| `commented_code` | ≤ 400,000 chars, optional |
+
+Errors: 401 unauthenticated, 404 not a participant / deleted side, 429 hourly update cap
+(same `MAX_SHARES_PER_HOUR` counted from `code_share_updates`).
+
+### `GET /shares/{id}/history`
+
+Newest-first list of every update to the share for its participants:
+
+```json
+{
+  "share_id": 26,
+  "updates": [
+    {
+      "id": 3,
+      "share_id": 26,
+      "updated_by": 165,
+      "updated_by_name": "safi",
+      "code": "int main() { return 1; }",
+      "note": "small fix",
+      "created_at": "2026-12-19T10:31:00+00:00"
+    }
+  ]
+}
+```
+
+### Other sharing routes
+
+`GET /shares/recipients?q=` (names only, id DESC, max 50), `GET /shares/inbox` /
+`GET /shares/sent` (paginated list + total), `GET /shares/stats` (distinct counts and
+per-user lists in both directions), `POST /shares/{id}/read` (recipient only; sender
+gets 404), `DELETE /shares/{id}` (soft per-side delete; hard delete when both deleted).
+
+---
+
+## 7. Coding Quizzes
+
+See `docs/QUIZZES.md` for the full contract. Router: `app/routers/quiz.py`, service:
+`app/services/quiz_service.py`, rules: `app/services/quiz_rule_checker.py`.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/quizzes` | Create a quiz and assign it to students (teacher) |
+| `GET` | `/quizzes/created` | Quizzes the caller created |
+| `GET` | `/quizzes/assigned` | Quizzes assigned to the caller |
+| `GET` | `/quizzes/{id}` | Quiz detail + caller's submission |
+| `POST` | `/quizzes/{id}/submit` | Submit C++ (compile + rule checks + duplication scan) |
+| `GET` | `/quizzes/{id}/report` | Teacher report (counts + per-student rows) |
+
+Schema sketch:
+
+```json
+{
+  "title": "Linked list review",
+  "description": "...",
+  "required_rules": ["linked_list", "recursion"],
+  "student_ids": [1459, 1141],
+  "allow_resubmit": true
+}
+```
+
+`required_rules` is a closed set: `recursion, no_loops, linked_list, bst, array, vector,
+stack, queue, map`. Rules are checked deterministically by `quiz_rule_checker` (tree-sitter
+AST, no LLM). `POST /quizzes/{id}/submit` compile-checks the code, checks every required
+rule, upserts the caller's current submission, and appends an attempt snapshot to
+`quiz_submission_history`. Resubmit is blocked with 409 when `allow_resubmit` is false.
+Duplicate detection is computed when the teacher requests the report, comparing the latest
+submission from each student; it does not run in the submit handler.
+
+### `GET /quizzes/{id}/report/{student_id}/history`
+
+Teacher-only (`teacher_id` must match the authenticated caller, otherwise 404). Returns
+that student's recorded attempts newest first. It reads `quiz_submission_history`; for a
+legacy submission with no history rows, it falls back to the current submission row.
+
+```json
+{
+  "quiz_id": 1,
+  "student_id": 42,
+  "student_name": "Alice",
+  "attempts": [
+    {
+      "attempt_number": 2,
+      "file_name": "solution-v2.cpp",
+      "code": "int main() { return 0; }",
+      "compiles": true,
+      "compile_error": null,
+      "rules_passed": ["recursion"],
+      "rules_failed": [],
+      "is_passing": true,
+      "submitted_at": "2026-12-27T12:00:00+00:00"
+    }
+  ]
+}
+```
+
+---
+
+## 8. Client Code Implementations
 
 ### JavaScript / TypeScript (`fetch`)
 ```javascript
-async function analyzeCppCode(cppCode, convertRecursionToLoop = false) {
+async function analyzeCppCode(cppCode, sessionToken, convertRecursionToLoop = false) {
   // Step 1: Validate syntax
   const valRes = await fetch("http://localhost:8000/validate-code", {
     method: "POST",
@@ -458,7 +618,10 @@ async function analyzeCppCode(cppCode, convertRecursionToLoop = false) {
   if (convertRecursionToLoop) {
     const optRes = await fetch("http://localhost:8000/optimize", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${sessionToken}`
+      },
       body: JSON.stringify({
         code: cppCode,
         mode: "iterate",
@@ -477,6 +640,7 @@ async function analyzeCppCode(cppCode, convertRecursionToLoop = false) {
 import requests
 
 BASE_URL = "http://localhost:8000"
+SESSION_TOKEN = "<session-token from /auth/login or /auth/register>"
 
 code = """
 int sumArray(int a[], int n) {
@@ -506,11 +670,12 @@ print(res.get("explanation"))
 opt = requests.post(
     f"{BASE_URL}/optimize",
     json={"code": code, "mode": "iterate", "source": "web"},
+    headers={"Authorization": f"Bearer {SESSION_TOKEN}"},
 ).json()
 
 print("\n--- Optimized Code ---")
 print(opt.get("code"))
-print("Verified Equivalent:", opt.get("verified"))
+print("Execution checks passed:", opt.get("verified"))
 ```
 
 ### Dart / Flutter

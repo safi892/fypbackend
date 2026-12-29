@@ -1,5 +1,7 @@
 # Code Analyzer Architecture Overview
 
+> New to this codebase? Start with the [Project walkthrough](PROJECT_WALKTHROUGH.md) for a plain-language explanation of the current request flows and module layout. This document is the more detailed architecture reference.
+
 ## 1. Executive Summary
 
 The **Code Analyzer** is a hybrid C++ code analysis, explanation, and commenting backend designed for students and software developers. It provides intelligent, line-anchored code reviews with dual-language explanations (**English** and **Roman Urdu**), backed by deterministic static analysis and local large language model (LLM) inference.
@@ -12,6 +14,8 @@ The **Code Analyzer** is a hybrid C++ code analysis, explanation, and commenting
 - **Code-Preserving Roman Urdu Translation:** Preserves C++ syntax and variable tokens intact while converting explanations and comments into natural Roman Urdu via sentence framing or an offline sequence-to-sequence model.
 - **Safe Optimization Proving:** Generates and benchmarks algorithmic improvements (`POST /optimize`), verifying correctness via test execution before proposing changes.
 - **Lightweight Authentication & History:** SQLite database with PBKDF2 password hashing and token-based session tracking for mobile and web clients.
+- **Code Sharing with In-Place Updates:** `code_shares` stores a copy of code + analysis; `POST /shares/{id}/return` mutates the share and appends to `code_share_updates`; `GET /shares/{id}/history` exposes the history. Names only, no emails.
+- **Coding Quizzes:** teachers assign C++ quizzes; submissions are compiled and checked against AST rules deterministically (`quiz_rule_checker`) and graded into a report (`GET /quizzes/{id}/report`).
 
 ---
 
@@ -30,6 +34,8 @@ flowchart TD
         AuthRouter["app/routers/auth.py"]
         AnalyzeRouter["app/routers/analyze.py"]
         ReadyRouter["app/routers/health.py"]
+        ShareRouter["app/routers/share.py"]
+        QuizRouter["app/routers/quiz.py"]
     end
 
     subgraph Validation["Phase 1: Syntax & AST Parsing"]
@@ -40,7 +46,7 @@ flowchart TD
 
     subgraph Inference["Phase 2: Local AI Inference"]
         ModelService["app/services/model_service.py"]
-        QwenService["app/services/qwen_service.py"]
+        ReviewService["app/services/cpp_review_service.py"]
         LlamaServer["llama-server (Port 8081)<br/>Qwen2.5-Coder GGUF Model"]
         CodeT5Fallback["Optional Fallback: CodeT5 In-Process"]
     end
@@ -59,7 +65,7 @@ flowchart TD
     end
 
     subgraph Database["Persistence"]
-        SQLite[("SQLite DB (app.db)<br/>Users, Sessions, History")]
+        SQLite[("SQLite DB (app.db)<br/>Users, Sessions, History, Shares, Quizzes")]
     end
 
     UI -->|HTTP /validate-code & /analyze| Main
@@ -69,6 +75,8 @@ flowchart TD
     Main --> AuthRouter
     Main --> AnalyzeRouter
     Main --> ReadyRouter
+    Main --> ShareRouter
+    Main --> QuizRouter
 
     AuthRouter --> SQLite
     AnalyzeRouter --> Validator
@@ -76,11 +84,11 @@ flowchart TD
     Validator --> Chunker
 
     Chunker --> ModelService
-    ModelService -->|Default: MODEL_BACKEND=qwen_gguf| QwenService
+    ModelService -->|Default: MODEL_BACKEND=cpp_reviewer_gguf| ReviewService
     ModelService -.->|Fallback| CodeT5Fallback
-    QwenService -->|HTTP POST /completion| LlamaServer
+    ReviewService -->|HTTP POST /completion| LlamaServer
 
-    QwenService --> AnchorRepair
+    ReviewService --> AnchorRepair
     AnchorRepair --> CommentValidation
     CommentValidation --> NeedsReviewGate
 
@@ -90,6 +98,8 @@ flowchart TD
     Masking -.-> T5Model
 
     AnalyzeRouter --> SQLite
+    ShareRouter --> SQLite
+    QuizRouter --> SQLite
 ```
 
 ---
@@ -98,15 +108,15 @@ flowchart TD
 
 ### Step 1: Live Input Validation (`POST /validate-code`)
 - **Purpose:** Gives real-time typing feedback in the browser playground and guards all analysis endpoints.
-- **Mechanism:** Passes C++ source into [`cpp_parser.parse()`](../app/parsers/cpp_parser.py). If tree-sitter detects parse errors (`root.has_error`), it traverses child nodes to locate the exact syntax error line and returns actionable feedback (e.g., `"Check syntax near line 4: missing semicolon"`).
-- **Zero Cost:** Requires no authentication, runs with sub-millisecond latency, and executes no LLM inference.
+- **Mechanism:** Passes C++ source into [`cpp_parser.parse()`](../app/parsers/cpp_parser.py). If tree-sitter detects parse errors (`root.has_error`), it locates an error line and returns actionable feedback; a punctuation fix may be included for preview.
+- **Boundary:** Requires no authentication and does not call the LLM. `/analyze` also validates input before inference; do not assume every other endpoint uses this route.
 
 ### Step 2: AST-Aware Chunking (`cpp_chunking.py`)
 - **Why It Exists:** Fine-tuned code models perform best on focused snippets (15–30 lines). Sending large multi-function files at once degrades instruction following.
 - **Mechanism:** Walks the tree-sitter AST and groups nodes by `UNIT_TYPES` (`function_definition`, `class_specifier`, `namespace_definition`, etc.). 
 - Keeps indivisible units intact while slicing code into contiguous token-bounded chunks (default target: ~300 tokens).
 
-### Step 3: Model Inference (`qwen_service.py` & `llama-server`)
+### Step 3: Model Inference (`cpp_review_service.py` & `llama-server`)
 - **Serving Topology:** Runs external `llama-server` process on `http://127.0.0.1:8081` using quantised GGUF weights (`qwen-cpp-review-v3-q4_k_m.gguf`).
 - **Speed & Efficiency:** Achieves ~17 tokens/second on CPU (compared to ~2 tokens/second for unquantised in-process models), without forcing FastAPI workers to install heavyweight PyTorch wheels.
 - **Instruction Prompting:** Sends structured task instructions asking for an array of JSON objects: `{"line": int, "code": str, "comment": str}` and an `explanation`.
@@ -114,7 +124,7 @@ flowchart TD
 
 ### Step 4: Anchor Repair & Semantic Validation
 - **The Problem:** LLMs often hallucinate line numbers (e.g., putting comment on line 12 instead of line 15) or comment on meaningless lines (e.g., closing braces `}`).
-- **Anchor Relocation:** Quoted source text is 100% reliable even when line numbers drift. [`repair_anchors()`](../app/model_processing/anchors.py) matches the quoted snippet back to the actual source lines.
+- **Anchor Relocation:** Line numbers can drift, so [`repair_anchors()`](../app/model_processing/anchors.py) uses the model's quoted source text to locate matching lines and drops unmatched quotes. This validates attachment, not the truth of the comment.
 - **Punctuation & Numeric Filters:** Automatically drops comments attached to pure braces, comments, or isolated numbers.
 - **Semantic AST Filter:** [`comment_validation.py`](../app/model_processing/comment_validation.py) inspects whether the comment contradicts the node type (e.g., claiming a variable declaration is a loop).
 - **`needs_review` Calculation:** If anchors were discarded due to semantic mismatch or syntax failure, `needs_review=True` alerts the user that model drift was detected.
@@ -131,14 +141,26 @@ flowchart TD
 
 ## 4. API Endpoint Reference
 
+This is a quick list of the main routes; the complete endpoint list and schemas are in [API.md](API.md).
+
 | Method | Path | Auth Required | Description |
 | :--- | :--- | :---: | :--- |
 | `GET` | `/` | No | Serves the browser playground UI (`app/web/index.html`). |
 | `GET` | `/health` | No | Cheap liveness probe confirming process availability. |
 | `POST` | `/validate-code` | No | Real-time C++ syntax checker returning validity and error line. |
-| `POST` | `/analyze` | Optional | Main review pipeline (returns input code, commented code, explanation, `needs_review`). If `Authorization` header is present, persists record to history. |
-| `POST` | `/optimize` | Yes | Proposes and benchmarks optimized C++ code verified against test runs. |
+| `POST` | `/analyze` | Optional | Review pipeline. The current route returns `input_code`, `commented_code`, `explanation`, `needs_review`, `review_reasons`, and `functions`; a valid token also saves history. |
+| `POST` | `/optimize` | Yes | Proposes a rewrite; generated execution checks or a structural fallback determine what may be returned. `verified: true` is not a proof for all inputs. |
 | `GET` | `/analyze/history`| Yes | Paginated analysis history for authenticated user. |
+| `POST` | `/shares` | Yes | Create a share (code copy + sender's analysis). |
+| `POST` | `/shares/{id}/return` | Yes | Update a share in place and log a `code_share_updates` row. |
+| `GET` | `/shares/{id}/history` | Yes | Newest-first update history for a share. |
+| `POST` | `/quizzes` | Yes | Create a quiz and assign it to students. |
+| `GET` | `/quizzes/created` | Yes | Quizzes I created. |
+| `GET` | `/quizzes/assigned` | Yes | Quizzes assigned to me. |
+| `GET` | `/quizzes/{id}` | Yes | Quiz detail plus the caller's submission. |
+| `POST` | `/quizzes/{id}/submit` | Yes | Submit C++ solution (compile + AST rule checks). |
+| `GET` | `/quizzes/{id}/report` | Yes | Teacher report using each student's latest submission. |
+| `GET` | `/quizzes/{id}/report/{student_id}/history` | Yes | Teacher-only history of a student's quiz attempts. |
 | `POST` | `/auth/register` | No | Registers new account with username and password. |
 | `POST` | `/auth/login` | No | Authenticates credentials and returns a Bearer session token. |
 | `POST` | `/auth/logout` | Yes | Revokes the current session token. |

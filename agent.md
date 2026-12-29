@@ -20,9 +20,9 @@ uv sync --extra codet5                     # +2 GB: in-process CodeT5 and Roman 
 
 ./run_model_server.sh --bg                 # llama.cpp on 8081; --status / --stop
 ./runserver.sh                             # the API; start|stop|restart|status|logs
-curl -s localhost:8080/ready | python3 -m json.tool   # names what is missing
+curl -s localhost:8000/ready | python3 -m json.tool   # names what is missing
 
-.venv/bin/python -m pytest -q              # 90 tests, ~2 min with the model server up
+.venv/bin/python -m pytest -q              # model-backed tests need the model server
 .venv/bin/python scripts/eval_comment_validator.py    # what the comment rules catch
 .venv/bin/python -m pytest tests/test_qwen_backend.py::test_a_miscounted_anchor_is_moved_to_the_line_it_quotes
 .venv/bin/python -m pytest -p no:warnings  # the deprecation noise buries the summary line
@@ -34,18 +34,23 @@ curl -s localhost:8080/ready | python3 -m json.tool   # names what is missing
 
 Two things to know before believing a command failed:
 
-- **Port.** `runserver.sh` defaults to `PORT=8000`, but every doc and curl example uses 8080. Set `PORT=8080` or adjust the URL; do not assume the server failed to start.
+- **Port.** `runserver.sh` defaults to `PORT=8000`. Set `PORT` to use a different port, and make sure the URL you test matches it.
 - **mypy is not clean.** Six strict-mode errors predate any current work, in `equivalence.py:143`, `qwen_service.py:134`, `health.py:73,78`, `model_service.py:64,66`. Fix them if you touch those lines; don't treat them as regressions you caused.
 
 Tests need no model — the HTTP call is stubbed everywhere except `test_analyze_endpoint.py`, which exercises the real pipeline and needs `run_model_server.sh --bg` (or a `MODEL_BACKEND` this machine actually has). Compiler-dependent tests skip themselves when `c++` is absent.
 
 ## Architecture
 
-**Two processes.** The API (`app.main:app`) owns 8080; `llama-server` owns 8081 and holds the ~1 GB GGUF in memory. The API never loads the Qwen weights — it POSTs to `/completion` over `urllib`, so the Qwen path pulls in no Python dependencies at all.
+**Quizzes.** `app/routers/quiz.py` + `app/services/quiz_service.py` + `app/services/quiz_rule_checker.py` + `app/schemas/quiz.py`. Teachers assign C++ quizzes; submissions are compile-checked and checked against AST rules. The latest result is upserted in `quiz_submissions`, each attempt is recorded in `quiz_submission_history`, and duplicate matching is computed for the teacher report from latest submissions. See `docs/QUIZZES.md`.
+
+**Shares, in place.** `app/routers/share.py` + `app/services/share_service.py`. `POST /shares/{id}/return` mutates a share in place and appends a row to `code_share_updates`; `GET /shares/{id}/history` exposes the history. Both sides may update. See `docs/API.md` §6.
+
+
+**Two processes.** The API (`app.main:app`) defaults to port 8000 (`PORT` overrides it); `llama-server` owns 8081 and holds the GGUF in memory. The API never loads those weights — it POSTs to `/completion` over `urllib`, so the GGUF path pulls in no Python inference dependencies.
 
 **One switch, two engines.** `MODEL_BACKEND` in `.env` picks which engine answers `model_service.run_model()`:
 
-- `cpp_reviewer_gguf` (legacy alias `qwen_gguf`) — current. `cpp_review_service` → llama-server → line-anchored comments.
+- `cpp_reviewer_gguf` (aliases `qwen_gguf`, `llm_gguf`) — current. `cpp_review_service` → llama-server → line-anchored comments.
 - `codet5` — legacy, in-process seq2seq. The checkpoint is no longer on this machine.
 
 When llama-server is down the review path falls back to CodeT5 rather than erroring, so a mobile client gets a degraded answer. If the fallback also fails, the *llama-server* error is what surfaces — "checkpoint not found" would name something the operator never chose.
@@ -57,17 +62,18 @@ old frame translator still answers. Code placeholders are masked and restored
 around the model; if a placeholder is dropped, the English is returned rather
 than unsafe Roman Urdu. For `/analyze`, `output_language=roman_urdu` translates
 the main `explanation` and the comments appended in `commented_code`; code
-fields stay as submitted. The public response is trimmed to `input_code`,
-`commented_code`, `explanation`, and `needs_review`; internal analysis,
-line comments and anchor stats are still computed but not returned. Time and
-space complexity are stripped from the public explanation.
+fields stay as submitted. The route's response filter currently returns
+`input_code`, `commented_code`, `explanation`, `needs_review`, `review_reasons`,
+and `functions`. Other internal fields such as static analysis, line comments,
+and anchor stats are computed but not exposed by that filter. Time and space
+complexity are stripped from the public explanation.
 
 **The `/analyze` pipeline** ([app/routers/analyze.py](app/routers/analyze.py)) is the orchestrator; services stay single-purpose:
 
 ```
-static_analyze (tree-sitter, cheap, ground truth)
-  → model_service.run_model  → qwen_service | codet5
-       qwen only: repair_anchors → whole-file gate → comment_validation
+static_analyze (tree-sitter, deterministic facts)
+  → model_service.run_model → cpp_review_service → llama-server
+       or legacy CodeT5 path; GGUF path repairs anchors and validates comments
   → comment_service / explanation_service / review_service / documentation_service
   → syntax gate (skipped when the backend anchored) → needs_review
   → diff_service (only with old_code) → translation_service (only for roman_urdu)
@@ -75,11 +81,10 @@ static_analyze (tree-sitter, cheap, ground truth)
 ```
 
 The static facts feed the response and the rule-based services. On this path
-they reach no model prompt on either backend — both checkpoints are fine-tuned
-on fixed wording and drift on anything prepended to it, `run_model`'s `analysis`
-argument is accepted and ignored, and the dead `_facts_block` that tried it has
-been deleted. `/optimize` is the exception: `build_optimization_prompt` puts one
-recursion hint in the prompt, on the CodeT5 path only.
+they reach no model prompt on the review path — `run_model` accepts the `analysis`
+argument but does not add those facts to the model prompt. The legacy CodeT5
+optimizer uses `build_optimization_prompt`; the current GGUF optimizer uses the
+task-specific prompts in `cpp_review_service`.
 
 `app/services/` owns tasks (each can later swap its rule engine for a model); `app/model_processing/` owns the deterministic text/code machinery (anchoring, equivalence, repair, syntax check); `app/parsers/` owns tree-sitter.
 
@@ -105,11 +110,11 @@ Sessions reliably try to tidy these away. Don't.
 - **`/health` and `/ready` are both present.** `/health` is the cheap liveness probe a load balancer polls; `/ready` touches disk and the inference server. Merging them makes the probe expensive.
 - **torch + transformers (~2 GB) are now an optional extra**, `uv sync --extra codet5`. Only the legacy CodeT5 engine and the in-process Roman Urdu T5 use them, both import them inside the functions that need them, and `model_service._import_ml` turns a missing install into the RuntimeError the router already renders as a 503. The core install is ~90 packages; `qwen_gguf` needs no Python packages of its own.
 - **Files are chunked before being sent.** The checkpoint saw ~15-line functions; a whole file fits neither its context nor its training distribution. Chunks are line ranges so mapping answers back to file coordinates is exact, and anchors are repaired *inside the chunk* before being shifted — a bare `return 0;` searched file-wide would attach to the wrong function.
-- **`/optimize` returns the user's original code on failure.** A rewrite is compiled beside the original, both are run on generated inputs, and it is discarded unless outputs agree. `changed` and `verified` say which case happened; a `verified: false` rewrite is one the driver could not call, not one that failed.
+- **`/optimize` fails closed when it cannot assess a candidate.** It compares original and proposed code on generated inputs; a structural fallback may allow a candidate when execution comparison is unavailable. `verified: true` means execution checks passed; `verified: false` means equivalence was not established, so inspect `changed` and `note` rather than treating it as verified.
 
 ## Constraints
 
-- **The `/analyze` public response is intentionally small.** It returns only `input_code`, `commented_code`, `explanation`, and `needs_review`. Keep internal/debug fields out of that response unless the Android client is updated with the change.
+- **The `/analyze` public response is intentionally small.** The current route filter returns `input_code`, `commented_code`, `explanation`, `needs_review`, `review_reasons`, and `functions`. Keep internal/debug fields out of that response unless the Android client is updated with the change.
 - Python 3.11 (torch 2.0.1 has no 3.12/3.13 wheels) and `numpy<2` (torch 2.0.1 ABI) are both consequences of the torch pin, so they bind only when the `codet5` extra is installed. Documented in `pyproject.toml`.
 - ruff enforces `ANN` (annotations required) at line length 100; mypy runs strict.
 - Not in git: `models/` (the GGUF is shared out of band), `.env`, `app.db`, `logs/`.

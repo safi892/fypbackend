@@ -190,6 +190,110 @@ def initialize_database() -> None:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS quizzes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    teacher_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    required_rules_json TEXT NOT NULL DEFAULT '[]',
+                    allow_resubmit INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (teacher_id) REFERENCES users (id) ON DELETE CASCADE
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS quiz_assignments (
+                    quiz_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    assigned_at TEXT NOT NULL,
+                    PRIMARY KEY (quiz_id, student_id),
+                    FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
+                    FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS quiz_submissions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    quiz_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    file_name TEXT NOT NULL DEFAULT 'solution.cpp',
+                    code TEXT NOT NULL,
+                    compiles INTEGER NOT NULL,
+                    compile_error TEXT,
+                    rules_passed_json TEXT NOT NULL DEFAULT '[]',
+                    rules_failed_json TEXT NOT NULL DEFAULT '[]',
+                    rule_details_json TEXT NOT NULL DEFAULT '{}',
+                    is_passing INTEGER NOT NULL,
+                    attempt_count INTEGER NOT NULL DEFAULT 1,
+                    submitted_at TEXT NOT NULL,
+                    UNIQUE (quiz_id, student_id),
+                    FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
+                    FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_quiz_assignments_student
+                ON quiz_assignments (student_id)
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_quiz_submissions_quiz
+                ON quiz_submissions (quiz_id)
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS quiz_submission_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    quiz_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    attempt_number INTEGER NOT NULL,
+                    file_name TEXT NOT NULL DEFAULT 'solution.cpp',
+                    code TEXT NOT NULL,
+                    compiles INTEGER NOT NULL,
+                    compile_error TEXT,
+                    rules_passed_json TEXT NOT NULL DEFAULT '[]',
+                    rules_failed_json TEXT NOT NULL DEFAULT '[]',
+                    is_passing INTEGER NOT NULL,
+                    submitted_at TEXT NOT NULL,
+                    FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
+                    FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_quiz_sub_history_lookup
+                ON quiz_submission_history (quiz_id, student_id, attempt_number DESC)
+                """
+            )
+            # Backfill existing latest submissions so they remain visible after future resubmits.
+            connection.execute(
+                """
+                INSERT INTO quiz_submission_history
+                    (quiz_id, student_id, attempt_number, file_name, code, compiles, compile_error,
+                     rules_passed_json, rules_failed_json, is_passing, submitted_at)
+                SELECT qs.quiz_id, qs.student_id, qs.attempt_count, qs.file_name, qs.code,
+                       qs.compiles, qs.compile_error, qs.rules_passed_json, qs.rules_failed_json,
+                       qs.is_passing, qs.submitted_at
+                FROM quiz_submissions qs
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM quiz_submission_history h
+                    WHERE h.quiz_id = qs.quiz_id
+                      AND h.student_id = qs.student_id
+                      AND h.attempt_number = qs.attempt_count
+                )
+                """
+            )
             connection.commit()
 
 
@@ -201,18 +305,6 @@ def increment_user_stat(user_id: int, field: str) -> None:
             connection.execute(
                 f"UPDATE users SET {field} = {field} + 1 WHERE id = ?",
                 (user_id,),
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS response_cache (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    endpoint TEXT NOT NULL,
-                    code_hash TEXT NOT NULL,
-                    response_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    UNIQUE (endpoint, code_hash)
-                )
-                """
             )
             connection.commit()
 

@@ -23,10 +23,12 @@ request.
 | llama.cpp | any recent | serves the Qwen model over HTTP | for `qwen_gguf` |
 | GGUF weights | 0.92 GB | not in git, shared separately | for `qwen_gguf` |
 | Roman Urdu model | 0.23 GB | translates generated prose when requested | for `output_language=roman_urdu` |
-| C++ compiler | any C++17 | verifies optimisations by running them | optional |
+| C++ compiler | C++17-capable | optimization comparisons and quiz compile checks | optional for API startup; needed for meaningful compile verification |
 
-The C++ compiler is genuinely optional: without it `/analyze` works normally
-and `/optimize` returns rewrites marked `verified: false`.
+The C++ compiler is optional for starting the API. `/analyze` works without it,
+but optimization checks and quiz compilation need a compiler. The quiz path currently
+does not fail closed when no compiler is installed; see the known limitation in
+[QUIZZES.md](QUIZZES.md) before relying on quiz compile grades.
 
 ---
 

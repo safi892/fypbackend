@@ -15,17 +15,22 @@ I'm working on a FastAPI backend that serves an AI C++ code-review model to a
 mobile app. Project root: /Volumes/Data/saffi/fyp_backend
 
 WHAT IT DOES
-POST /analyze takes C++ and returns commented code, an explanation, and
-deterministic static analysis (tree-sitter). POST /optimize returns a faster
-rewrite. There is auth, history in SQLite, and a Roman Urdu translation path.
-An Android app is the main client, so the response contract matters.
+POST /analyze takes C++ and returns commented code, an explanation, review signals,
+and per-function results. Tree-sitter static analysis is computed internally but
+is not returned as a standalone response field. POST /optimize proposes a rewrite
+and checks it against generated inputs when possible. Auth, history, sharing,
+quizzes, and Roman Urdu translation are also part of the backend. The Android app
+is a main client, so response contracts matter. Quiz submissions keep the latest
+result plus per-attempt history; the teacher report computes duplicate matches
+from latest submissions. See `docs/QUIZZES.md` and `docs/API.md`.
 
 THE MODEL
 Recently switched from a fine-tuned CodeT5 to a fine-tuned Qwen2.5-Coder-1.5B
 (QLoRA), merged and quantised to GGUF, served by llama.cpp. MODEL_BACKEND in
-.env picks the engine: "codet5" (legacy, in-process, no longer installed on my
-machine) or "qwen_gguf" (current). The API talks to llama-server over HTTP on
-port 8081; the API itself owns 8080.
+.env picks the engine: "cpp_reviewer_gguf" (current; "qwen_gguf" and
+"llm_gguf" are aliases) or "codet5" (legacy, in-process). The GGUF path talks
+to llama-server over HTTP on port 8081; the API defaults to port 8000 (`PORT`
+can override it).
 
 Roman Urdu now also uses a backend-local model:
 models/roman-model/t5-stage2-c. translation_service loads it lazily when
@@ -35,14 +40,15 @@ translations fall back to English.
 
 For /analyze, output_language defaults to english. With roman_urdu, the main
 explanation is Roman Urdu and commented_code is rebuilt from the user's
-original C++ with Roman Urdu comments appended. The public response is trimmed
-to input_code, commented_code, explanation and needs_review; internal analysis,
-line_comments and anchor_stats are computed but not returned. Time and space
-complexity are stripped from the public explanation.
+original C++ with Roman Urdu comments appended. The route's response filter
+currently returns input_code, commented_code, explanation, needs_review,
+review_reasons and functions. Other internal fields such as static analysis,
+line comments and anchor stats are computed but not exposed by that filter.
+Time and space complexity are stripped from the public explanation.
 
   ./run_model_server.sh --bg    # llama.cpp, loads models/gguf/*.gguf
   ./runserver.sh                # the API
-  curl localhost:8080/ready     # says what is missing if anything is
+  curl localhost:8000/ready     # says what is missing if anything is
 
 THE DESIGN DECISION THAT EXPLAINS MOST OF THE CODE
 The model returns comments as {line, code, comment} records rather than a
@@ -80,10 +86,11 @@ OTHER THINGS THAT LOOK ODD BUT ARE DELIBERATE
   trained on ~15-line functions; a whole file neither fits its context nor
   matches anything it has seen. Chunks are line ranges so the mapping back to
   file coordinates is exact.
-- /optimize compiles the proposed rewrite next to the original, runs both on
-  generated inputs and compares. A rewrite that disagrees is discarded and the
-  user's own code is returned. `verified` says which happened. The C++ compiler
-  is optional; without it rewrites come back with verified=false.
+- /optimize compiles the original and candidate and compares generated test
+  inputs when it can. A structural fallback may allow a candidate when execution
+  comparison is unavailable; then `verified` is false. If checks reject the
+  candidate or cannot examine it, the original is returned. This is not a proof
+  for every input or a security sandbox.
 - ~150 lines of anchoring/chunking are duplicated from the training repo rather
   than imported: this project pins transformers 4.46 / torch 2.0.1 and that one
   needs 4.57, and this backend must stay independently deployable.
@@ -100,14 +107,13 @@ CONSTRAINTS
   when the `codet5` extra is installed
 - ruff with ANN rules: type annotations are enforced, line length 100
 - mypy strict
-- 90 tests, all passing: .venv/bin/python -m pytest -q
-  (four of them exercise the model end to end, so llama-server must be
-   running or they fail with a 503)
+- Run tests with `.venv/bin/python -m pytest -q`; model-backed tests need
+  `llama-server` and the model running, while compiler-dependent tests may skip.
 - models/ is gitignored; the 940 MB GGUF is shared out of band
-- The /analyze public response is intentionally small: input_code,
-  commented_code, explanation and needs_review only. Keep internal/debug fields
-  out unless the Android client contract changes. The public explanation should
-  not include time or space complexity.
+- The /analyze public response is filtered in `app/routers/analyze.py` to
+  input_code, commented_code, explanation, needs_review, review_reasons and
+  functions. Keep internal/debug fields out unless the Android client contract
+  changes. The public explanation should not include time or space complexity.
 
 The training repo is a separate project at /Volumes/Data/fyp8th_clean (dataset
 building, QLoRA training, evaluation, GGUF conversion). Only touch it if the

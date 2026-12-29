@@ -5,8 +5,18 @@ scans, and apply the other transformations a reviewer expects — in this repo,
 against the code that is already here.
 
 Everything below is measured. The numbers come from running the shipped 1.5B
-GGUF on this machine on 2026-10-02, and the two defects in §3 were found by
-running this backend's own verifier against two real student submissions.
+GGUF on this machine on 2026-10-02, and the verifier defects in §3 were found by running this backend's own
+verifier against two real student submissions.
+
+> **Status note (2026-12):** this is a research/design memo, not a complete
+> description of the current endpoint. Sections 4–6 record proposed work from
+> that investigation; some verifier fixes are now in the code and the live path
+> is implemented in `app/services/optimization_service.py` and
+> `app/services/cpp_review_service.py`. For today's request flow and response
+> contract, see [Project walkthrough](PROJECT_WALKTHROUGH.md). In particular,
+> finite execution tests are not a proof for every input, structural fallback
+> results can be returned with `verified: false`, and the compiler path is not
+> a security sandbox.
 
 ## 1. The number that decides the design
 
@@ -32,15 +42,17 @@ removes recursion in **3/60**, naming the container explicitly gets **10/60**.
 | recursive max | **1 / 8** | 4 ran correctly but **left the recursion in**; 2 wrong output; 1 **looped forever** |
 | row-difference sum | **2 / 8** | 3 wrong output, 3 compile errors |
 
-A 1-in-8 generator plus a perfect filter is a usable product. A 1-in-8
+A low-yield generator can still be useful behind a strict filter; a low-yield
 generator with no filter is not.
 
 ## 2. What already works here
 
-`optimization_service.optimize_checked` has the right shape already. It
-proposes a rewrite, calls `equivalence.check`, and returns the **user's own
-code** on any doubt, with `changed` and `verified` saying which happened. Keep
-that contract: a wrong optimisation is worse than none.
+`optimization_service.optimize_checked` proposes a rewrite and calls
+`equivalence.check`. A candidate that disagrees with the original is rejected.
+If execution comparison is unavailable, a structural fallback may allow a
+candidate through with `verified: false`; if no check can examine it, the user's
+original code is returned. `changed`, `verified`, and `note` distinguish these
+cases. A structurally screened candidate is not execution-verified.
 
 `equivalence._build_and_run` already handles the hang:
 
@@ -163,11 +175,11 @@ accuracy: asking for a table where a loop is wanted guarantees a rejection.
 
 ### Step 2 — sample N, not 1
 
-`optimize_checked` currently calls `qwen_service.optimize(code)` once. Sample
-**8 at `temperature: 0.8`, `top_p: 0.95`** with different seeds, and verify each.
-Keep the first that passes. Cost is 8 llama-server calls, and on this CPU the
-1.5B runs at ~7.5 tok/s, so budget a few minutes per request or make the
-endpoint asynchronous.
+The current GGUF path calls `cpp_review_service.iterate()` for loop conversion
+or `cpp_review_service.optimize()` for the optimization prompt, then checks the
+proposal. The best-of-8 approach below is a proposal from this experiment, not
+what the shipped endpoint currently does. Sampling multiple candidates would
+require updating the request time budget and measuring the effect again.
 
 The scoring rule matters, and the training repo's `best_of` already encodes it:
 do **not** rank on "fewest objections", because the empty answer objects to
@@ -198,9 +210,10 @@ means serving code nobody checked.
 
 ### Step 4 — verify by execution
 
-`equivalence.check` already does this. Fix §3a and §3b first, and add the
-out-of-bounds guard, or the gate will pass rewrites that are wrong off the
-cases it happened to try.
+`equivalence.check` is the execution-comparison stage. The driver defects in
+§3 were fixed and have regression coverage; this section records the research
+recommendation to keep improving input safety and test diversity. Passing the
+finite generated cases still does not establish equivalence for all inputs.
 
 ### Step 5 — check it actually did the task
 
@@ -224,9 +237,9 @@ scanning the rewrite for `table` scored a textbook loop as memoised.
 
 ## 5. The deterministic catalogue — do this part first
 
-Most of what a beginner-facing reviewer should suggest needs no model at all.
-Rule-based rewrites are 100% reliable instead of 1-in-8, and they still go
-through Step 4 because a rule can be written wrong.
+Some beginner-facing rewrites can be deterministic and avoid a model proposal.
+They still need the same equivalence checks because a rule can be written wrong;
+the 1-in-8 result above applies only to the measured model-prompt experiment.
 
 | transformation | detect | safe |
 | --- | --- | --- |
