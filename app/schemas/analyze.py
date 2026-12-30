@@ -62,8 +62,7 @@ class CodeValidationResponse(BaseModel):
 class DefectsRequest(BaseModel):
     """Ask what can be established about the code without the model."""
 
-    code: str = Field(..., min_length=1, max_length=100_000,
-                      description="Source code to check")
+    code: str = Field(..., min_length=1, max_length=100_000, description="Source code to check")
     run_code: bool = Field(
         False,
         description="Also compile and run the code to look for non-termination. "

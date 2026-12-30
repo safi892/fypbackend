@@ -52,13 +52,18 @@ LABELS = {
 #: Every verb here is among the most frequent openings measured in the corpus.
 FRAMES: list[tuple[re.Pattern[str], str]] = [
     # --- whether/if questions, which take a different shape in Urdu --------------
-    (re.compile(r"^(?:determines?|checks?|tests?)\s+(?:whether|if)\s+(.+)$", re.I),
-     "Ye check karta hai ke {0}"),
-    (re.compile(
-        r"^returns?\s+true\s+(?:if|when)\s+(.+?)"
-        r"(?:,\s*(?:and\s+)?false\s+otherwise)?$", re.I),
-     "Agar {0} to true return karta hai, warna false"),
-
+    (
+        re.compile(r"^(?:determines?|checks?|tests?)\s+(?:whether|if)\s+(.+)$", re.I),
+        "Ye check karta hai ke {0}",
+    ),
+    (
+        re.compile(
+            r"^returns?\s+true\s+(?:if|when)\s+(.+?)"
+            r"(?:,\s*(?:and\s+)?false\s+otherwise)?$",
+            re.I,
+        ),
+        "Agar {0} to true return karta hai, warna false",
+    ),
     # --- the common action verbs -------------------------------------------------
     (re.compile(r"^(?:computes?|calculates?)\s+(.+)$", re.I), "Ye {0} nikalta hai"),
     (re.compile(r"^counts?\s+(?:how many\s+)?(.+)$", re.I), "Ye ginta hai ke {0}"),
@@ -68,14 +73,15 @@ FRAMES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^prints?\s+(?:out\s+)?(.+)$", re.I), "Ye {0} print karta hai"),
     (re.compile(r"^removes?\s+(.+)$", re.I), "Ye {0} hata deta hai"),
     (re.compile(r"^adds?\s+(.+)$", re.I), "Ye {0} add karta hai"),
-    (re.compile(r"^converts?\s+(.+?)\s+(?:to|into)\s+(.+)$", re.I),
-     "Ye {0} ko {1} mein convert karta hai"),
+    (
+        re.compile(r"^converts?\s+(.+?)\s+(?:to|into)\s+(.+)$", re.I),
+        "Ye {0} ko {1} mein convert karta hai",
+    ),
     (re.compile(r"^(?:swaps?|exchanges?)\s+(.+)$", re.I), "Ye {0} ko swap karta hai"),
     (re.compile(r"^(?:merges?|combines?)\s+(.+)$", re.I), "Ye {0} ko merge karta hai"),
     (re.compile(r"^inserts?\s+(.+)$", re.I), "Ye {0} insert karta hai"),
     (re.compile(r"^updates?\s+(.+)$", re.I), "Ye {0} update karta hai"),
     (re.compile(r"^returns?\s+(.+)$", re.I), "Ye {0} return karta hai"),
-
     # --- "This function ..." openings, folded onto the same verbs -----------------
     (re.compile(r"^this\s+(?:function|method|code)\s+(.+)$", re.I), "Ye function {0}"),
     (re.compile(r"^the\s+function\s+(.+)$", re.I), "Ye function {0}"),

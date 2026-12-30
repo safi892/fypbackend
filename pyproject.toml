@@ -12,7 +12,7 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
     # --- Web layer ---------------------------------------------------------
     # Plain `fastapi`, not `fastapi[standard]`. That extra adds eight packages
-    # for features this API does not have: jinja2 (no templates), 
+    # for features this API does not have: jinja2 (no templates),
     # python-multipart (no uploads or form posts), email-validator + dnspython
     # (no EmailStr - auth validates its own), pydantic-settings and
     # pydantic-extra-types (unused), and fastapi-cli, which drags in typer,
@@ -33,7 +33,6 @@ dependencies = [
     # it was arriving through fastapi. That works until fastapi changes its
     # bounds, at which point the break is in code that does not mention fastapi.
     "pydantic>=2.0",                # tested with 2.12.4
-
     # --- C++ parsing -------------------------------------------------------
     # Used by the static analyzer and by the chunker that splits a file into
     # function-sized pieces before sending it to the model. The upper bounds
@@ -41,6 +40,7 @@ dependencies = [
     # between minor releases.
     "tree-sitter>=0.23,<0.26",      # tested with 0.25.2
     "tree-sitter-cpp>=0.23,<0.24",  # tested with 0.23.4
+    "ruff>=0.15.22",
 ]
 
 # The Qwen backend needs no Python packages of its own: it uses urllib and json

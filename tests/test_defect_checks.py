@@ -19,9 +19,7 @@ from app.model_processing.defect_checks import (
     from_runtime,
 )
 
-needs_compiler = pytest.mark.skipif(
-    find_cxx_compiler() is None, reason="needs a C++ compiler"
-)
+needs_compiler = pytest.mark.skipif(find_cxx_compiler() is None, reason="needs a C++ compiler")
 
 
 def rules(code: str) -> list[str]:
@@ -115,6 +113,7 @@ def test_a_variable_initialised_from_another_name_is_left_alone():
 
 # --- conditions decided before the program runs ------------------------------ #
 
+
 def test_an_else_after_an_always_true_flag_is_reported():
     findings = [f for f in from_parse_tree(HARDCODED_FLAG) if f.rule == "dead_branch"]
     assert len(findings) == 1
@@ -201,6 +200,7 @@ def test_a_condition_that_needs_a_solver_is_left_alone():
 
 # --- unreachable code -------------------------------------------------------- #
 
+
 def test_a_statement_after_return_is_reported():
     code = """int f(int n) {
     return n;
@@ -226,6 +226,7 @@ def test_a_return_inside_a_branch_does_not_condemn_what_follows():
 
 
 # --- loops ------------------------------------------------------------------- #
+
 
 def test_a_loop_whose_condition_never_changes_is_reported():
     code = """#include <iostream>
@@ -292,6 +293,7 @@ def test_a_counted_for_loop_is_left_alone():
 
 
 # --- the compiler tier, and the rule about broken code ----------------------- #
+
 
 @needs_compiler
 def test_the_compiler_tier_reports_an_unused_variable():

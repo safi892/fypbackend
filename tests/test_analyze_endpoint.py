@@ -42,9 +42,7 @@ def test_analyze_returns_only_display_fields(
 
     monkeypatch.setattr(model_service, "run_model", fake_model)
 
-    response = client.post(
-        "/analyze", json={"code": SAMPLE_CODE}, headers=auth_headers
-    )
+    response = client.post("/analyze", json={"code": SAMPLE_CODE}, headers=auth_headers)
     assert response.status_code == 200, response.text
 
     data = AnalyzeResponse(**response.json())
@@ -180,9 +178,7 @@ def test_analyze_records_history_for_authenticated_users(
     assert history.json()["items"][0]["source"] == "test"
 
 
-def test_analyze_roman_urdu_translation(
-    client, auth_headers: dict[str, str], monkeypatch
-) -> None:
+def test_analyze_roman_urdu_translation(client, auth_headers: dict[str, str], monkeypatch) -> None:
     def fake_model(_code, analysis=None):
         return model_service.RawModelOutput(
             commented_code=SAMPLE_CODE,
@@ -191,9 +187,7 @@ def test_analyze_roman_urdu_translation(
         )
 
     monkeypatch.setattr(model_service, "run_model", fake_model)
-    monkeypatch.setattr(
-        translation_service, "to_roman_urdu", lambda text: f"Roman Urdu: {text}"
-    )
+    monkeypatch.setattr(translation_service, "to_roman_urdu", lambda text: f"Roman Urdu: {text}")
 
     response = client.post(
         "/analyze",
@@ -275,17 +269,13 @@ def test_analyze_hides_time_and_space_complexity_from_explanation(
     assert "space" not in explanation.lower()
 
 
-def test_print_model_output_for_manual_review(
-    client, auth_headers: dict[str, str], capsys
-) -> None:
+def test_print_model_output_for_manual_review(client, auth_headers: dict[str, str], capsys) -> None:
     """Print the model's commented code + explanation for human inspection.
 
     Run with ``pytest tests/test_analyze_endpoint.py::test_print_model_output_for_manual_review -s``
     to see the actual generated text in the terminal.
     """
-    response = client.post(
-        "/analyze", json={"code": SAMPLE_CODE}, headers=auth_headers
-    )
+    response = client.post("/analyze", json={"code": SAMPLE_CODE}, headers=auth_headers)
     if response.status_code != 200:
         reason = response.json().get("detail", response.text)
         pytest.skip(f"real model backend unavailable: {reason}")

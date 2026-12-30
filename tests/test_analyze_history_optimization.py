@@ -10,6 +10,8 @@ Validates the Android client requirements:
 
 from __future__ import annotations
 
+# import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -28,6 +30,7 @@ CODE_SAMPLE = """int compute(int n)
 @pytest.fixture(autouse=True)
 def mock_run_model(monkeypatch):
     """Stub model_service.run_model so unit tests do not require a running llama-server."""
+
     def fake_model(code, analysis=None):
         return model_service.RawModelOutput(
             commented_code=code,
@@ -48,6 +51,7 @@ def auth_client() -> tuple[TestClient, dict[str, str], int]:
     payload = RegisterRequest(
         name="History User",
         email=unique_email,
+        # phone=f"03{uuid.uuid4().hex[:10]}",
         password="Password123!",
         confirm_password="Password123!",
     )

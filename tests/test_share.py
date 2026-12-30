@@ -21,6 +21,7 @@ def _register(client: TestClient, name: str = "Tester") -> tuple[dict[str, str],
         json={
             "name": name,
             "email": email,
+            # "phone": f"03{uuid.uuid4().hex[:10]}",
             "password": "password123",
             "confirm_password": "password123",
         },
@@ -141,7 +142,7 @@ def test_share_stats_counts_distinct_users_both_ways(client: TestClient) -> None
     stats = client.get("/shares/stats", headers=alice_headers)
     assert stats.status_code == 200, stats.text
     body = stats.json()
-    assert body["sent_to_users"] == 2       # Bob, Carol (distinct)
+    assert body["sent_to_users"] == 2  # Bob, Carol (distinct)
     assert body["sent_total"] == 3
     assert body["received_from_users"] == 1  # Carol
     assert body["received_total"] == 1
@@ -149,7 +150,13 @@ def test_share_stats_counts_distinct_users_both_ways(client: TestClient) -> None
     # Per-user lists for the Settings screen: name + how many shares with them.
     assert body["sent_to"] == [
         {"user_id": bob_id, "name": "Bob", "share_count": 2, "unread_count": 2, "read_count": 0},
-        {"user_id": carol_id, "name": "Carol", "share_count": 1, "unread_count": 1, "read_count": 0},
+        {
+            "user_id": carol_id,
+            "name": "Carol",
+            "share_count": 1,
+            "unread_count": 1,
+            "read_count": 0,
+        },
     ]
     assert body["received_from"] == [
         {"user_id": carol_id, "name": "Carol", "share_count": 1, "unread_count": 1, "read_count": 0}
@@ -204,13 +211,19 @@ def test_return_share_round_trip_and_multiple_rounds(client: TestClient) -> None
     # Stranger and anonymous callers cannot update or read history; blank code is 422.
     updated = {"code": "int main() { return 1; }", "note": "fixed return value"}
     assert client.post(f"/shares/{original_id}/return", json=updated).status_code == 401
-    assert client.post(
-        f"/shares/{original_id}/return", headers=carol_headers, json=updated
-    ).status_code == 404
+    assert (
+        client.post(
+            f"/shares/{original_id}/return", headers=carol_headers, json=updated
+        ).status_code
+        == 404
+    )
     assert client.get(f"/shares/{original_id}/history", headers=carol_headers).status_code == 404
-    assert client.post(
-        f"/shares/{original_id}/return", headers=bob_headers, json={"code": "   "}
-    ).status_code == 422
+    assert (
+        client.post(
+            f"/shares/{original_id}/return", headers=bob_headers, json={"code": "   "}
+        ).status_code
+        == 422
+    )
 
     # Recipient updates the SAME share in place (same id, sender/recipient unchanged).
     returned = client.post(f"/shares/{original_id}/return", headers=bob_headers, json=updated)
@@ -261,9 +274,10 @@ def test_return_share_round_trip_and_multiple_rounds(client: TestClient) -> None
 
     # Deleting the share on Bob's side blocks him from further updates or history.
     assert client.delete(f"/shares/{original_id}", headers=bob_headers).status_code == 200
-    assert client.post(
-        f"/shares/{original_id}/return", headers=bob_headers, json=updated
-    ).status_code == 404
+    assert (
+        client.post(f"/shares/{original_id}/return", headers=bob_headers, json=updated).status_code
+        == 404
+    )
     assert client.get(f"/shares/{original_id}/history", headers=bob_headers).status_code == 404
 
 

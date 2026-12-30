@@ -41,8 +41,16 @@ int sumArray(const int numbers[], int size) {
 
 
 def test_the_removed_line_is_named_with_the_reason_from_the_checks():
-    findings = [Finding(rule="unused_variable", line=3, code="int totral = 0;",
-                        message="unused variable 'totral'", certain=True, tier=1)]
+    findings = [
+        Finding(
+            rule="unused_variable",
+            line=3,
+            code="int totral = 0;",
+            message="unused variable 'totral'",
+            certain=True,
+            tier=1,
+        )
+    ]
     changes = explain(ORIGINAL, REWRITE, findings)
     removed = [c for c in changes if c.kind == "removed"]
     assert len(removed) == 1
@@ -78,8 +86,16 @@ def test_an_unchanged_rewrite_explains_nothing():
 
 def test_the_summary_counts_only_what_it_can_defend():
     """No adjectives: "cleaner" and "optimised" are judgements this cannot make."""
-    findings = [Finding(rule="unused_variable", line=3, code="int totral = 0;",
-                        message="unused variable 'totral'", certain=True, tier=1)]
+    findings = [
+        Finding(
+            rule="unused_variable",
+            line=3,
+            code="int totral = 0;",
+            message="unused variable 'totral'",
+            certain=True,
+            tier=1,
+        )
+    ]
     sentence = summarise(explain(ORIGINAL, REWRITE, findings))
     assert "1 line removed" in sentence
     assert "with a reason from the checks" in sentence
@@ -102,6 +118,7 @@ def test_the_reason_survives_renumbering():
 
 
 # --- the coloured diff ------------------------------------------------------- #
+
 
 def test_a_comment_only_change_is_context_not_a_change():
     """The model comments nearly every line.

@@ -1,5 +1,5 @@
 """Run from fyp_backend folder:
-    python3 docs/defense_tasks/23_db_top_students_optimize_analyze/run_queries.py
+python3 docs/defense_tasks/23_db_top_students_optimize_analyze/run_queries.py
 """
 
 import sqlite3
@@ -39,8 +39,6 @@ rows = conn.execute(
     """
 ).fetchall()
 for i, r in enumerate(rows, start=1):
-    print(
-        f"{i}. {r['name']} | analyses={r['total_analyses']} | optimized={r['total_optimized']}"
-    )
+    print(f"{i}. {r['name']} | analyses={r['total_analyses']} | optimized={r['total_optimized']}")
 
 conn.close()

@@ -73,7 +73,7 @@ def _get_user_from_session(token: str) -> AuthUser:
         with get_db_connection() as connection:
             session = connection.execute(
                 """
-                SELECT s.expires_at, u.id, u.name, u.email
+                SELECT s.expires_at, u.id, u.name, u.email -- , u.phone
                 FROM sessions s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.token = ?
@@ -93,6 +93,7 @@ def _get_user_from_session(token: str) -> AuthUser:
                     connection.commit()
                     raise HTTPException(status_code=401, detail="Session expired")
 
+            # return AuthUser(id=int(session["id"]), name=session["name"], email=session["email"], phone=session["phone"])
             return AuthUser(id=int(session["id"]), name=session["name"], email=session["email"])
 
 
@@ -106,12 +107,15 @@ def _delete_session(token: str) -> None:
 def register_user(payload: RegisterRequest) -> AuthResponse:
     name = payload.name.strip()
     email = _normalize_email(payload.email)
+    # phone = (payload.phone or "").strip()
 
     if payload.password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="Password and confirm password do not match")
 
     if not name:
         raise HTTPException(status_code=400, detail="Name is required")
+    # if not phone:
+    #     raise HTTPException(status_code=400, detail="Phone number is required")
 
     salt, password_hash = _create_password_record(payload.password)
     created_at = _utc_now().isoformat()
@@ -124,18 +128,27 @@ def register_user(payload: RegisterRequest) -> AuthResponse:
             ).fetchone()
             if existing_user is not None:
                 raise HTTPException(status_code=409, detail="Email is already registered")
+            # existing_phone = connection.execute(
+            #     "SELECT id FROM users WHERE phone = ?", (phone,)
+            # ).fetchone()
+            # if existing_phone is not None:
+            #     raise HTTPException(status_code=409, detail="Phone number is already registered")
 
             cursor = connection.execute(
                 """
+                -- INSERT INTO users (name, email, phone, password_salt, password_hash, created_at)
+                -- VALUES (?, ?, ?, ?, ?, ?)
                 INSERT INTO users (name, email, password_salt, password_hash, created_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
+                # (name, email, phone, salt, password_hash, created_at),
                 (name, email, salt, password_hash, created_at),
             )
             user_id = int(cursor.lastrowid) if cursor.lastrowid is not None else 0
             token = _create_session(connection, user_id)
             connection.commit()
 
+    # user = AuthUser(id=user_id, name=name, email=email, phone=phone)
     user = AuthUser(id=user_id, name=name, email=email)
     return AuthResponse(message="Registration successful", token=token, user=user)
 
@@ -147,7 +160,7 @@ def login_user(payload: LoginRequest) -> AuthResponse:
         with get_db_connection() as connection:
             user = connection.execute(
                 """
-                SELECT id, name, email, password_salt, password_hash
+                SELECT id, name, email, password_salt, password_hash -- , phone
                 FROM users
                 WHERE email = ?
                 """,
@@ -163,6 +176,7 @@ def login_user(payload: LoginRequest) -> AuthResponse:
             token = _create_session(connection, int(user["id"]))
             connection.commit()
 
+    # auth_user = AuthUser(id=int(user["id"]), name=user["name"], email=user["email"], phone=user["phone"])
     auth_user = AuthUser(id=int(user["id"]), name=user["name"], email=user["email"])
     return AuthResponse(message="Login successful", token=token, user=auth_user)
 

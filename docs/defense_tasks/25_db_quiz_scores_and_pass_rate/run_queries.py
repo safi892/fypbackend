@@ -1,5 +1,5 @@
 """Run from fyp_backend folder:
-    python3 docs/defense_tasks/25_db_quiz_scores_and_pass_rate/run_queries.py
+python3 docs/defense_tasks/25_db_quiz_scores_and_pass_rate/run_queries.py
 """
 
 import sqlite3

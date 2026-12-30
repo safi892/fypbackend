@@ -19,9 +19,7 @@ from app.core.compiler import find_cxx_compiler
 from app.model_processing.equivalence import check
 from app.services import optimization_service
 
-needs_compiler = pytest.mark.skipif(
-    find_cxx_compiler() is None, reason="needs a C++ compiler"
-)
+needs_compiler = pytest.mark.skipif(find_cxx_compiler() is None, reason="needs a C++ compiler")
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +226,7 @@ def test_bsearch_iterative_matches_recursive():
 # ---------------------------------------------------------------------------
 # 7. optimize_checked accepts a correct loop rewrite (service-level test)
 # ---------------------------------------------------------------------------
+
 
 @needs_compiler
 def test_service_accepts_correct_fib_loop(monkeypatch):

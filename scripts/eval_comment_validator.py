@@ -146,7 +146,9 @@ def report(decisions: list[Decision]) -> None:
     print("COMMENT REJECTION — measured against hand-labelled output")
     print("=" * 78)
     print(f"  comments        : {total}")
-    print(f"  labelled wrong  : {wrong} ({wrong / total:.1%})" if total else "  labelled wrong  : 0")
+    print(
+        f"  labelled wrong  : {wrong} ({wrong / total:.1%})" if total else "  labelled wrong  : 0"
+    )
     print(f"  rejected        : {rejected}")
     precision = len(caught) / rejected if rejected else float("nan")
     recall = len(caught) / wrong if wrong else float("nan")

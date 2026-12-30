@@ -42,14 +42,14 @@ def test_a_repeated_fragment_shares_one_placeholder():
 
 def test_the_shapes_that_appear_in_real_comments_are_all_protected():
     for fragment in (
-        "`std::vector<int>`",   # backticked, with template brackets
-        "fib(n - 1)",            # a call with arithmetic inside
-        "data[i + 1]",           # an index expression
-        "node->next",            # member access
-        "std::cout",             # qualified name
-        "sortValues",            # camelCase
-        "sorted_list",           # snake_case
-        "O(n log n)",            # complexity
+        "`std::vector<int>`",  # backticked, with template brackets
+        "fib(n - 1)",  # a call with arithmetic inside
+        "data[i + 1]",  # an index expression
+        "node->next",  # member access
+        "std::cout",  # qualified name
+        "sortValues",  # camelCase
+        "sorted_list",  # snake_case
+        "O(n log n)",  # complexity
     ):
         hidden = mask(f"The code uses {fragment} here")
         assert hidden.count == 1, f"{fragment} was not protected"
@@ -151,9 +151,12 @@ def test_a_translator_that_mangles_code_returns_english_instead():
 
 def test_a_working_translator_produces_roman_urdu_with_the_code_intact():
     def to_roman_urdu(text: str) -> str:
-        return text.replace("Divide", "").replace(
-            "by 10 to drop the last digit of", "ko 10 se divide karein taake"
-        ).strip() + " ka aakhri digit hat jaye"
+        return (
+            text.replace("Divide", "")
+            .replace("by 10 to drop the last digit of", "ko 10 se divide karein taake")
+            .strip()
+            + " ka aakhri digit hat jaye"
+        )
 
     result = translate_protecting_code(SENTENCE, to_roman_urdu)
 

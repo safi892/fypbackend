@@ -51,9 +51,7 @@ def search_history(
             created_at=r["created_at"],
             optimized_code=r["optimized_code"],
             optimization_verified=(
-                bool(r["optimization_verified"])
-                if r["optimization_verified"] is not None
-                else None
+                bool(r["optimization_verified"]) if r["optimization_verified"] is not None else None
             ),
             speedup=float(r["speedup"]) if r["speedup"] is not None else None,
             optimization_note=r["optimization_note"],

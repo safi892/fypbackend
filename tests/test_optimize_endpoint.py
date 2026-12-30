@@ -31,7 +31,10 @@ def test_a_verified_rewrite_is_returned_with_its_evidence(
         optimization_service,
         "optimize_checked",
         lambda code: OptimizationResult(
-            code=FASTER, changed=True, verified=True, speedup=12.5,
+            code=FASTER,
+            changed=True,
+            verified=True,
+            speedup=12.5,
             note="equivalent on 8 inputs, 12.5x faster",
         ),
     )
@@ -77,7 +80,9 @@ def test_an_unverifiable_rewrite_returns_the_users_own_code(
         optimization_service,
         "optimize_checked",
         lambda code: OptimizationResult(
-            code=code, changed=False, verified=False,
+            code=code,
+            changed=False,
+            verified=False,
             note="not verified: cannot generate a caller for fib(...) automatically",
         ),
     )

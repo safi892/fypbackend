@@ -38,38 +38,39 @@ def initialize_database() -> None:
                     created_at TEXT NOT NULL,
                     analyze_count INTEGER NOT NULL DEFAULT 0,
                     optimize_count INTEGER NOT NULL DEFAULT 0
+                    -- phone TEXT
                 )
                 """
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS sessions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    token TEXT NOT NULL UNIQUE,
-                    created_at TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS sessions (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     user_id INTEGER NOT NULL,
+                     token TEXT NOT NULL UNIQUE,
+                     created_at TEXT NOT NULL,
+                     expires_at TEXT NOT NULL,
+                     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                 )
+                 """
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS analysis_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    input_code TEXT NOT NULL,
-                    commented_code TEXT NOT NULL,
-                    explanation TEXT NOT NULL,
-                    source TEXT,
-                    created_at TEXT NOT NULL,
-                    optimized_code TEXT,
-                    optimization_verified INTEGER,
-                    speedup REAL,
-                    optimization_note TEXT,
-                    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS analysis_history (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     user_id INTEGER NOT NULL,
+                     input_code TEXT NOT NULL,
+                     commented_code TEXT NOT NULL,
+                     explanation TEXT NOT NULL,
+                     source TEXT,
+                     created_at TEXT NOT NULL,
+                     optimized_code TEXT,
+                     optimization_verified INTEGER,
+                     speedup REAL,
+                     optimization_note TEXT,
+                     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                 )
+                 """
             )
             # Idempotent migration for existing database instances
             cols_cursor = connection.execute("PRAGMA table_info(analysis_history)").fetchall()
@@ -83,48 +84,54 @@ def initialize_database() -> None:
             if "speedup" not in existing_cols:
                 connection.execute("ALTER TABLE analysis_history ADD COLUMN speedup REAL")
             if "optimization_note" not in existing_cols:
-                connection.execute(
-                    "ALTER TABLE analysis_history ADD COLUMN optimization_note TEXT"
-                )
+                connection.execute("ALTER TABLE analysis_history ADD COLUMN optimization_note TEXT")
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_analysis_history_user_id
-                ON analysis_history (user_id)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_analysis_history_user_id
+                 ON analysis_history (user_id)
+                 """
             )
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_analysis_history_created_at
-                ON analysis_history (created_at)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_analysis_history_created_at
+                 ON analysis_history (created_at)
+                 """
             )
-            user_cols = {row["name"] for row in connection.execute("PRAGMA table_info(users)").fetchall()}
+            user_cols = {
+                row["name"] for row in connection.execute("PRAGMA table_info(users)").fetchall()
+            }
             if "analyze_count" not in user_cols:
-                connection.execute("ALTER TABLE users ADD COLUMN analyze_count INTEGER NOT NULL DEFAULT 0")
+                connection.execute(
+                    "ALTER TABLE users ADD COLUMN analyze_count INTEGER NOT NULL DEFAULT 0"
+                )
             if "optimize_count" not in user_cols:
-                connection.execute("ALTER TABLE users ADD COLUMN optimize_count INTEGER NOT NULL DEFAULT 0")
+                connection.execute(
+                    "ALTER TABLE users ADD COLUMN optimize_count INTEGER NOT NULL DEFAULT 0"
+                )
+            # if "phone" not in user_cols:
+            #     connection.execute("ALTER TABLE users ADD COLUMN phone TEXT")
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS code_shares (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    sender_id INTEGER NOT NULL,
-                    recipient_id INTEGER NOT NULL,
-                    title TEXT NOT NULL,
-                    language TEXT NOT NULL DEFAULT 'cpp',
-                    code TEXT NOT NULL,
-                    note TEXT,
-                    explanation TEXT,
-                    commented_code TEXT,
-                    created_at TEXT NOT NULL,
-                    read_at TEXT,
-                    deleted_by_sender INTEGER NOT NULL DEFAULT 0,
-                    deleted_by_recipient INTEGER NOT NULL DEFAULT 0,
-                    parent_share_id INTEGER REFERENCES code_shares (id) ON DELETE SET NULL,
-                    returned_at TEXT,
-                    FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE CASCADE,
-                    FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS code_shares (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     sender_id INTEGER NOT NULL,
+                     recipient_id INTEGER NOT NULL,
+                     title TEXT NOT NULL,
+                     language TEXT NOT NULL DEFAULT 'cpp',
+                     code TEXT NOT NULL,
+                     note TEXT,
+                     explanation TEXT,
+                     commented_code TEXT,
+                     created_at TEXT NOT NULL,
+                     read_at TEXT,
+                     deleted_by_sender INTEGER NOT NULL DEFAULT 0,
+                     deleted_by_recipient INTEGER NOT NULL DEFAULT 0,
+                     parent_share_id INTEGER REFERENCES code_shares (id) ON DELETE SET NULL,
+                     returned_at TEXT,
+                     FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE CASCADE,
+                     FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE
+                 )
+                 """
             )
             # Idempotent migration: shares created before these columns existed
             # simply have no saved analysis, and the reader falls back to code.
@@ -142,159 +149,160 @@ def initialize_database() -> None:
                 connection.execute("ALTER TABLE code_shares ADD COLUMN returned_at TEXT")
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_code_shares_recipient
-                ON code_shares (recipient_id, created_at)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_code_shares_recipient
+                 ON code_shares (recipient_id, created_at)
+                 """
             )
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_code_shares_parent
-                ON code_shares (parent_share_id)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_code_shares_parent
+                 ON code_shares (parent_share_id)
+                 """
             )
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_code_shares_sender
-                ON code_shares (sender_id, created_at)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_code_shares_sender
+                 ON code_shares (sender_id, created_at)
+                 """
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS code_share_updates (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    share_id INTEGER NOT NULL,
-                    updated_by INTEGER NOT NULL,
-                    code TEXT NOT NULL,
-                    note TEXT,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (share_id) REFERENCES code_shares (id) ON DELETE CASCADE,
-                    FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE CASCADE
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS code_share_updates (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     share_id INTEGER NOT NULL,
+                     updated_by INTEGER NOT NULL,
+                     code TEXT NOT NULL,
+                     note TEXT,
+                     created_at TEXT NOT NULL,
+                     FOREIGN KEY (share_id) REFERENCES code_shares (id) ON DELETE CASCADE,
+                     FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE CASCADE
+                 )
+                 """
             )
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_code_share_updates_share
-                ON code_share_updates (share_id, id DESC)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_code_share_updates_share
+                 ON code_share_updates (share_id, id DESC)
+                 """
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS response_cache (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    endpoint TEXT NOT NULL,
-                    code_hash TEXT NOT NULL,
-                    response_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    UNIQUE (endpoint, code_hash)
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS response_cache (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     endpoint TEXT NOT NULL,
+                     code_hash TEXT NOT NULL,
+                     response_json TEXT NOT NULL,
+                     created_at TEXT NOT NULL,
+                     UNIQUE (endpoint, code_hash)
+                 )
+                 """
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS quizzes (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    teacher_id INTEGER NOT NULL,
-                    title TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    required_rules_json TEXT NOT NULL DEFAULT '[]',
-                    allow_resubmit INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (teacher_id) REFERENCES users (id) ON DELETE CASCADE
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS quizzes (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     teacher_id INTEGER NOT NULL,
+                     title TEXT NOT NULL,
+                     description TEXT NOT NULL,
+                     required_rules_json TEXT NOT NULL DEFAULT '[]',
+                     allow_resubmit INTEGER NOT NULL DEFAULT 1,
+                     created_at TEXT NOT NULL,
+                     FOREIGN KEY (teacher_id) REFERENCES users (id) ON DELETE CASCADE
+                 )
+                 """
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS quiz_assignments (
-                    quiz_id INTEGER NOT NULL,
-                    student_id INTEGER NOT NULL,
-                    assigned_at TEXT NOT NULL,
-                    PRIMARY KEY (quiz_id, student_id),
-                    FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
-                    FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS quiz_assignments (
+                     quiz_id INTEGER NOT NULL,
+                     student_id INTEGER NOT NULL,
+                     assigned_at TEXT NOT NULL,
+                     PRIMARY KEY (quiz_id, student_id),
+                     FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
+                     FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
+                 )
+                 """
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS quiz_submissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    quiz_id INTEGER NOT NULL,
-                    student_id INTEGER NOT NULL,
-                    file_name TEXT NOT NULL DEFAULT 'solution.cpp',
-                    code TEXT NOT NULL,
-                    compiles INTEGER NOT NULL,
-                    compile_error TEXT,
-                    rules_passed_json TEXT NOT NULL DEFAULT '[]',
-                    rules_failed_json TEXT NOT NULL DEFAULT '[]',
-                    rule_details_json TEXT NOT NULL DEFAULT '{}',
-                    is_passing INTEGER NOT NULL,
-                    attempt_count INTEGER NOT NULL DEFAULT 1,
-                    submitted_at TEXT NOT NULL,
-                    UNIQUE (quiz_id, student_id),
-                    FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
-                    FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS quiz_submissions (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     quiz_id INTEGER NOT NULL,
+                     student_id INTEGER NOT NULL,
+                     file_name TEXT NOT NULL DEFAULT 'solution.cpp',
+                     code TEXT NOT NULL,
+                     compiles INTEGER NOT NULL,
+                     compile_error TEXT,
+                     rules_passed_json TEXT NOT NULL DEFAULT '[]',
+                     rules_failed_json TEXT NOT NULL DEFAULT '[]',
+                     rule_details_json TEXT NOT NULL DEFAULT '{}',
+                     is_passing INTEGER NOT NULL,
+                     attempt_count INTEGER NOT NULL DEFAULT 1,
+                     submitted_at TEXT NOT NULL,
+                     UNIQUE (quiz_id, student_id),
+                     FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
+                     FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
+                 )
+                 """
             )
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_quiz_assignments_student
-                ON quiz_assignments (student_id)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_quiz_assignments_student
+                 ON quiz_assignments (student_id)
+                 """
             )
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_quiz_submissions_quiz
-                ON quiz_submissions (quiz_id)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_quiz_submissions_quiz
+                 ON quiz_submissions (quiz_id)
+                 """
             )
             connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS quiz_submission_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    quiz_id INTEGER NOT NULL,
-                    student_id INTEGER NOT NULL,
-                    attempt_number INTEGER NOT NULL,
-                    file_name TEXT NOT NULL DEFAULT 'solution.cpp',
-                    code TEXT NOT NULL,
-                    compiles INTEGER NOT NULL,
-                    compile_error TEXT,
-                    rules_passed_json TEXT NOT NULL DEFAULT '[]',
-                    rules_failed_json TEXT NOT NULL DEFAULT '[]',
-                    is_passing INTEGER NOT NULL,
-                    submitted_at TEXT NOT NULL,
-                    FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
-                    FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
-                )
-                """
+                 CREATE TABLE IF NOT EXISTS quiz_submission_history (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     quiz_id INTEGER NOT NULL,
+                     student_id INTEGER NOT NULL,
+                     attempt_number INTEGER NOT NULL,
+                     file_name TEXT NOT NULL DEFAULT 'solution.cpp',
+                     code TEXT NOT NULL,
+                     compiles INTEGER NOT NULL,
+                     compile_error TEXT,
+                     rules_passed_json TEXT NOT NULL DEFAULT '[]',
+                     rules_failed_json TEXT NOT NULL DEFAULT '[]',
+                     is_passing INTEGER NOT NULL,
+                     submitted_at TEXT NOT NULL,
+                     FOREIGN KEY (quiz_id) REFERENCES quizzes (id) ON DELETE CASCADE,
+                     FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE
+                 )
+                 """
             )
             connection.execute(
                 """
-                CREATE INDEX IF NOT EXISTS idx_quiz_sub_history_lookup
-                ON quiz_submission_history (quiz_id, student_id, attempt_number DESC)
-                """
+                 CREATE INDEX IF NOT EXISTS idx_quiz_sub_history_lookup
+                 ON quiz_submission_history (quiz_id, student_id, attempt_number DESC)
+                 """
             )
             # Backfill existing latest submissions so they remain visible after future resubmits.
             connection.execute(
                 """
-                INSERT INTO quiz_submission_history
-                    (quiz_id, student_id, attempt_number, file_name, code, compiles, compile_error,
-                     rules_passed_json, rules_failed_json, is_passing, submitted_at)
-                SELECT qs.quiz_id, qs.student_id, qs.attempt_count, qs.file_name, qs.code,
-                       qs.compiles, qs.compile_error, qs.rules_passed_json, qs.rules_failed_json,
-                       qs.is_passing, qs.submitted_at
-                FROM quiz_submissions qs
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM quiz_submission_history h
-                    WHERE h.quiz_id = qs.quiz_id
-                      AND h.student_id = qs.student_id
-                      AND h.attempt_number = qs.attempt_count
-                )
-                """
+                 INSERT INTO quiz_submission_history
+                     (quiz_id, student_id, attempt_number, file_name, code, compiles, compile_error,
+                      rules_passed_json, rules_failed_json, is_passing, submitted_at)
+                 SELECT qs.quiz_id, qs.student_id, qs.attempt_count, qs.file_name, qs.code,
+                        qs.compiles, qs.compile_error, qs.rules_passed_json, qs.rules_failed_json,
+                        qs.is_passing, qs.submitted_at
+                 FROM quiz_submissions qs
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM quiz_submission_history h
+                     WHERE h.quiz_id = qs.quiz_id
+                       AND h.student_id = qs.student_id
+                       AND h.attempt_number = qs.attempt_count
+                 )
+                 """
             )
             connection.commit()
+
 
 
 def increment_user_stat(user_id: int, field: str) -> None:

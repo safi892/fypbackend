@@ -199,10 +199,12 @@ def _translated_line_comments(items: list[dict[str, object]]) -> list[dict[str, 
     """Translate anchor comments without touching their line or quoted code."""
     translated = []
     for item in items:
-        translated.append({
-            **item,
-            "comment": translation_service.to_roman_urdu(str(item.get("comment", ""))),
-        })
+        translated.append(
+            {
+                **item,
+                "comment": translation_service.to_roman_urdu(str(item.get("comment", ""))),
+            }
+        )
     return translated
 
 
@@ -245,6 +247,7 @@ def analyze(
 
     try:
         from app.core.database import get_cached_response
+
         cached = get_cached_response("analyze", payload.code)
         if cached:
             return AnalyzeResponse.model_validate_json(cached)
@@ -354,12 +357,14 @@ def analyze(
         )
         try:
             from app.core.database import increment_user_stat
+
             increment_user_stat(user.id, "analyze_count")
         except Exception:
             pass
 
     try:
         from app.core.database import set_cached_response
+
         set_cached_response("analyze", payload.code, response.model_dump_json())
     except Exception:
         pass
@@ -397,6 +402,7 @@ def optimize(
 
     try:
         from app.core.database import get_cached_response
+
         cached = get_cached_response("optimize", payload.code)
         if cached:
             return OptimizeResponse.model_validate_json(cached)
@@ -487,14 +493,17 @@ def optimize(
     explanation_text = ""
     try:
         from app.core.config import MODEL_BACKEND
+
         if MODEL_BACKEND in ("cpp_reviewer_gguf", "qwen_gguf", "llm_gguf"):
             from app.services import cpp_review_service as review_service
+
             raw_expl = review_service.explain(optimized_code)
             explanation_text = explanation_service.generate(optimized_code, raw_expl)
         else:
             explanation_text = explanation_service.generate(optimized_code)
     except Exception as exc:
         import logging
+
         logging.getLogger(__name__).warning("Failed to generate explanation for optimize: %s", exc)
         explanation_text = explanation_service.generate(optimized_code)
 
@@ -502,6 +511,7 @@ def optimize(
         try:
             # Strip ephemeral single-line function labels so full Doxygen docblocks attach cleanly
             import re
+
             pattern = (
                 r"(?m)^[ \t]*//\s*(?:Define the function\s+\w+|"
                 r"Iterative stack rewrite[^\n]*)[ \t]*\n?"
@@ -510,6 +520,7 @@ def optimize(
             # Ensure multi-line function doc comments (/** ... */) attach above functions
             from app.model_processing.anchors import render_commented_code
             from app.model_processing.function_comments import attach_function_doc_comments
+
             doc_anchors = attach_function_doc_comments(cleaned_code, [], explanation_text)
             if doc_anchors:
                 optimized_code = render_commented_code(cleaned_code, doc_anchors)
@@ -517,6 +528,7 @@ def optimize(
                 optimized_code = cleaned_code
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).warning(
                 "Failed to attach doc comments on optimize: %s", exc
             )
@@ -538,15 +550,17 @@ def optimize(
             # of them hides the one line that carries a reason.
             changes_summary = change_explanation.summarise(explained)
             diff = [
-                DiffRow(kind=row.kind, old_line=row.old_line,
-                        new_line=row.new_line, text=row.text)
+                DiffRow(kind=row.kind, old_line=row.old_line, new_line=row.new_line, text=row.text)
                 for row in change_explanation.unified(payload.code, optimized_code)
             ]
             explained = change_explanation.most_informative(explained, limit=10)
             changes = [
                 ChangeExplanation(
-                    kind=change.kind, line=change.line, code=change.code,
-                    reason=change.reason, rule=change.rule,
+                    kind=change.kind,
+                    line=change.line,
+                    code=change.code,
+                    reason=change.reason,
+                    rule=change.rule,
                 )
                 for change in explained
             ]
@@ -589,12 +603,14 @@ def optimize(
         )
         try:
             from app.core.database import increment_user_stat
+
             increment_user_stat(user.id, "optimize_count")
         except Exception:
             pass
 
     try:
         from app.core.database import set_cached_response
+
         set_cached_response("optimize", payload.code, response.model_dump_json())
     except Exception:
         pass
@@ -627,6 +643,7 @@ def analyze_history(
 
     try:
         from app.core.database import get_cached_response
+
         cached = get_cached_response("optimize", payload.code)
         if cached:
             return OptimizeResponse.model_validate_json(cached)

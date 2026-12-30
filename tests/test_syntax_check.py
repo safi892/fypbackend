@@ -17,9 +17,7 @@ def test_clean_code_passes() -> None:
 
 
 def test_clean_code_with_prose_passes() -> None:
-    ok, _ = check_cpp_syntax(
-        "int f(int n) { return n; }\n### VERIFICATION\nLogic is consistent."
-    )
+    ok, _ = check_cpp_syntax("int f(int n) { return n; }\n### VERIFICATION\nLogic is consistent.")
     assert ok is True
 
 
@@ -39,11 +37,7 @@ def test_extra_paren_fails() -> None:
 
 
 def test_undeclared_left_fails() -> None:
-    ok, _ = check_cpp_syntax(
-        "void reverse(int a[], int n) {\n"
-        "    a[left] = a[r];\n"
-        "}"
-    )
+    ok, _ = check_cpp_syntax("void reverse(int a[], int n) {\n    a[left] = a[r];\n}")
     assert ok is False
 
 
@@ -64,4 +58,3 @@ def test_modern_cpp17_syntax_passes() -> None:
     )
     assert ok is True
     assert err is None
-

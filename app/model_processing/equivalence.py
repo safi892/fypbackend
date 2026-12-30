@@ -318,7 +318,6 @@ def _parse_signature_ast(code: str) -> Signature | None:
     return all_sigs[0] if all_sigs else None
 
 
-
 def _parse_signature_regex(code: str) -> Signature | None:
     """Fallback regex signature reader if AST parsing is unavailable."""
     for match in SIGNATURE_RE.finditer(code):

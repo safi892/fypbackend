@@ -52,6 +52,7 @@ def auth_headers(client: TestClient) -> dict[str, str]:
         json={
             "name": "Tester",
             "email": email,
+            # "phone": f"03{uuid.uuid4().hex[:10]}",
             "password": password,
             "confirm_password": password,
         },

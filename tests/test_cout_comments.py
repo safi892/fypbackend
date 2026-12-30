@@ -131,9 +131,7 @@ def test_comparison_and_logical_cout() -> None:
     processed = process_statement_comments(EXAMPLE_COMPARISON_LOGICAL, [])
     assert len(processed) == 1
     assert processed[0].placement == "before"
-    assert (
-        "comparison" in processed[0].comment.lower() or "logical" in processed[0].comment.lower()
-    )
+    assert "comparison" in processed[0].comment.lower() or "logical" in processed[0].comment.lower()
 
     rendered = render_commented_code(EXAMPLE_COMPARISON_LOGICAL, processed)
     assert rendered.startswith("//")

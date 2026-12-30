@@ -245,9 +245,7 @@ def return_share(user: AuthUser, share_id: int, payload: ReturnShareRequest) -> 
             )
             connection.commit()
 
-            row = connection.execute(
-                _SELECT_ITEM + " WHERE s.id = ?", (share_id,)
-            ).fetchone()
+            row = connection.execute(_SELECT_ITEM + " WHERE s.id = ?", (share_id,)).fetchone()
 
     return _to_item(row)
 
@@ -342,9 +340,7 @@ def list_sent(user_id: int, limit: int, offset: int) -> tuple[list[ShareItem], i
     return [_to_item(row) for row in rows], int(total)
 
 
-def _people_counts(
-    connection, user_id: int, *, received: bool
-) -> list[SharePersonCount]:
+def _people_counts(connection, user_id: int, *, received: bool) -> list[SharePersonCount]:
     """Per-counterparty share counts for one direction.
 
     received=True groups by sender (people who shared with me); False groups by

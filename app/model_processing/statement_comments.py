@@ -282,9 +282,7 @@ def process_statement_comments(
     for stmt in stmts:
         # Find anchors currently mapped within [stmt.start_line, stmt.end_line]
         stmt_anchor_indices = [
-            i
-            for i, a in enumerate(surviving_anchors)
-            if stmt.start_line <= a.line <= stmt.end_line
+            i for i, a in enumerate(surviving_anchors) if stmt.start_line <= a.line <= stmt.end_line
         ]
 
         if stmt.is_non_trivial:

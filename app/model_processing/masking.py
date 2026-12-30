@@ -45,13 +45,13 @@ _PLACEHOLDER = re.compile(rf"{_OPEN}(\d+){_CLOSE}")
 #: matching the whole span keeps `arr[j] + 1` together rather than protecting
 #: three fragments and translating the arithmetic between them.
 _PROTECTED = re.compile(
-    r"`[^`\n]+`"                       # `arr[j]`, `total`, `std::vector<int>`
+    r"`[^`\n]+`"  # `arr[j]`, `total`, `std::vector<int>`
     r"|\b[A-Za-z_]\w*\s*\([^()\n]*\)"  # fib(n - 1), push_back(v)
     r"|\b[A-Za-z_]\w*\s*\[[^\[\]\n]*\]"  # arr[j], data[i + 1]
     r"|\b[A-Za-z_]\w*(?:::|->|\.)\w+"  # std::cout, node->next, obj.size
-    r"|\b[a-z]+[A-Z]\w*"               # camelCase: sortValues, maxDepth
-    r"|\b\w+_\w+\b"                    # snake_case: sorted_list, max_depth
-    r"|\bO\([^()\n]*\)"                # O(n log n)
+    r"|\b[a-z]+[A-Z]\w*"  # camelCase: sortValues, maxDepth
+    r"|\b\w+_\w+\b"  # snake_case: sorted_list, max_depth
+    r"|\bO\([^()\n]*\)"  # O(n log n)
 )
 
 

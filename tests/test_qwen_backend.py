@@ -169,9 +169,7 @@ def test_rendering_without_anchors_returns_the_source_unchanged():
 
 
 def test_every_non_blank_line_lands_in_exactly_one_chunk():
-    code = "\n\n".join(
-        f"int f{n}(int x)\n{{\n  return x + {n};\n}}" for n in range(6)
-    )
+    code = "\n\n".join(f"int f{n}(int x)\n{{\n  return x + {n};\n}}" for n in range(6))
     lines = code.split("\n")
 
     chunks = chunk_code(code, max_tokens=60)

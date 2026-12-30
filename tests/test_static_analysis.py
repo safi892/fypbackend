@@ -106,7 +106,7 @@ def test_parameter_names_and_return_type_are_read_from_the_signature() -> None:
 
 def test_a_reference_return_is_not_reported_as_a_value_return() -> None:
     """The `&` lives on the declarator, so the type field alone would lie."""
-    code = 'const std::string& describe(int code) { return lookup(code); }'
+    code = "const std::string& describe(int code) { return lookup(code); }"
 
     assert analyze_code(code).functions[0].returns == "const std::string&"
 

@@ -180,6 +180,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "pydantic" },
+    { name = "ruff" },
     { name = "tree-sitter" },
     { name = "tree-sitter-cpp" },
     { name = "uvicorn" },
@@ -208,6 +209,7 @@ requires-dist = [
     { name = "numpy", marker = "extra == 'codet5'", specifier = "<2" },
     { name = "protobuf", marker = "extra == 'codet5'", specifier = ">=7.34.1" },
     { name = "pydantic", specifier = ">=2.0" },
+    { name = "ruff", specifier = ">=0.15.22" },
     { name = "sentencepiece", marker = "extra == 'codet5'", specifier = ">=0.2.1" },
     { name = "torch", marker = "extra == 'codet5'", specifier = "==2.0.1" },
     { name = "transformers", marker = "extra == 'codet5'", specifier = "==4.46.2" },

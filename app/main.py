@@ -32,6 +32,7 @@ def playground() -> FileResponse:
     """Serve the browser testing workspace beside the existing API."""
     return FileResponse(WEB_DIR / "index.html")
 
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

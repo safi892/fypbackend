@@ -101,7 +101,9 @@ def _has_stl_type(code: str, pattern: str) -> bool:
     return re.search(pattern, code) is not None
 
 
-def check_rules(code: str, required_rules: list[str]) -> tuple[list[str], list[str], dict[str, str]]:
+def check_rules(
+    code: str, required_rules: list[str]
+) -> tuple[list[str], list[str], dict[str, str]]:
     """Evaluate ``required_rules`` against ``code``.
 
     Returns ``(passed, failed, details)``.
@@ -157,7 +159,9 @@ def check_rules(code: str, required_rules: list[str]) -> tuple[list[str], list[s
             else:
                 reason = "Tree node found, but no ordering comparison (<, >, <=, >=) detected"
         elif rule == "array":
-            has_arr_decl = any(True for _ in cpp_parser.iter_descendants(root, {"array_declarator"}))
+            has_arr_decl = any(
+                True for _ in cpp_parser.iter_descendants(root, {"array_declarator"})
+            )
             ok = has_arr_decl or _has_stl_type(code, r"\b(std::)?array\s*<")
             reason = "Array usage found" if ok else "No C-style array or std::array found"
         elif rule == "vector":
@@ -180,9 +184,7 @@ def check_rules(code: str, required_rules: list[str]) -> tuple[list[str], list[s
             else:
                 ok = not _term_present(code_no_comments, term)
                 reason = (
-                    f"Does not use '{term}'"
-                    if ok
-                    else f"Forbidden term '{term}' found in code"
+                    f"Does not use '{term}'" if ok else f"Forbidden term '{term}' found in code"
                 )
         else:
             term = raw_rule.split(":", 1)[1].strip() if rule.startswith("include:") else raw_rule
@@ -192,9 +194,7 @@ def check_rules(code: str, required_rules: list[str]) -> tuple[list[str], list[s
             else:
                 ok = _term_present(code_no_comments, term)
                 reason = (
-                    f"Found required '{term}'"
-                    if ok
-                    else f"Required '{term}' not found in code"
+                    f"Found required '{term}'" if ok else f"Required '{term}' not found in code"
                 )
 
         if ok:

@@ -106,7 +106,9 @@ def _strip_comments(code: str) -> str:
 _STRUCTURAL_UNAVAILABLE = "could not determine function name for structural check"
 
 
-def _structural_check(original: str, proposal: str, target_fn: str | None = None) -> tuple[bool, str]:
+def _structural_check(
+    original: str, proposal: str, target_fn: str | None = None
+) -> tuple[bool, str]:
     """Structural fallback when execution testing cannot run (e.g. 2D array params).
 
     Checks three things without compiling:
@@ -140,7 +142,8 @@ def _structural_check(original: str, proposal: str, target_fn: str | None = None
         clean = _strip_comments(code)
         lines = clean.splitlines()
         call_lines = [
-            l for l in lines
+            l
+            for l in lines
             if re.search(rf"\b{re.escape(fn_name)}\s*\(", l)
             and not re.search(rf"^\s*\w[\w\s\*&<>,]*\b{re.escape(fn_name)}\s*\(", l)
         ]
@@ -257,16 +260,18 @@ def _transform_accumulator_recursion(code: str) -> str | None:
                 line = f"{line}  // Accumulate difference into total sum"
         lines.append(f"        {line}")
 
-    lines.extend([
-        "",
-        f"        if (cur_{step_var} + 1 < {limit_var}) {{",
-        f"            st.push({{cur_{step_var} + 1, 0}});  // Push next recursive frame onto stack",
-        "        }",
-        "    }",
-        "",
-        f"    return {acc_var};  // Return the final accumulated result",
-        "}",
-    ])
+    lines.extend(
+        [
+            "",
+            f"        if (cur_{step_var} + 1 < {limit_var}) {{",
+            f"            st.push({{cur_{step_var} + 1, 0}});  // Push next recursive frame onto stack",
+            "        }",
+            "    }",
+            "",
+            f"    return {acc_var};  // Return the final accumulated result",
+            "}",
+        ]
+    )
 
     return "\n".join(lines)
 
@@ -346,9 +351,7 @@ def _splice_function(
         if target:
             lines = code.splitlines()
             return "\n".join(
-                lines[: target.start_line - 1]
-                + new_fn.splitlines()
-                + lines[target.end_line :]
+                lines[: target.start_line - 1] + new_fn.splitlines() + lines[target.end_line :]
             )
     pattern = (
         rf"(?m)^[A-Za-z_]\w*[\s\*&]+\b{re.escape(fn_name)}"
@@ -391,9 +394,7 @@ def _apply_transforms_to_code(
             candidate = tx(fn_code)
             if candidate and candidate.strip() != fn_code.strip():
                 fresh_analysis = analyze_code(updated_code)
-                updated_code = _splice_function(
-                    updated_code, fn.name, candidate, fresh_analysis
-                )
+                updated_code = _splice_function(updated_code, fn.name, candidate, fresh_analysis)
                 any_changed = True
                 break
 
@@ -500,16 +501,16 @@ def optimize_checked(
     if fn_name:
         clean_prop = _strip_comments(proposal)
         call_lines = [
-            l for l in clean_prop.splitlines()
+            l
+            for l in clean_prop.splitlines()
             if re.search(rf"\b{re.escape(fn_name)}\s*\(", l)
             and not re.search(rf"^\s*\w[\w\s\*&<>,]*\b{re.escape(fn_name)}\s*\(", l)
         ]
         if len(call_lines) > 0:
             if single_rec_target:
-                fallback = (
-                    _transform_linear_step_recursion(target_code)
-                    or _transform_accumulator_recursion(target_code)
-                )
+                fallback = _transform_linear_step_recursion(
+                    target_code
+                ) or _transform_accumulator_recursion(target_code)
                 if fallback:
                     proposal = fallback
             else:

@@ -51,9 +51,7 @@ _TERMINATORS = frozenset(
 
 #: Anything here can leave a loop body without the condition ever changing, so a
 #: loop containing one of them is not provably non-terminating.
-_ESCAPES = frozenset(
-    {"break_statement", "return_statement", "goto_statement", "throw_statement"}
-)
+_ESCAPES = frozenset({"break_statement", "return_statement", "goto_statement", "throw_statement"})
 
 #: A literal the compiler folds. `pp = 10` qualifies; `pp = n` does not.
 _LITERALS = frozenset({"number_literal", "char_literal", "true", "false"})
@@ -137,11 +135,19 @@ def from_compiler(code: str, *, timeout: float = 20.0) -> CheckReport:
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "snippet.cpp"
         source.write_text(code, encoding="utf-8")
-        command = [*compiler.syntax_command(source), "-Wall", "-Wextra",
-                   "-Wunused-but-set-variable", "-Wunused-but-set-parameter"]
+        command = [
+            *compiler.syntax_command(source),
+            "-Wall",
+            "-Wextra",
+            "-Wunused-but-set-variable",
+            "-Wunused-but-set-parameter",
+        ]
         try:
             completed = subprocess.run(
-                command, capture_output=True, text=True, timeout=timeout,
+                command,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
             )
         except (subprocess.TimeoutExpired, OSError):
             return report
@@ -162,8 +168,14 @@ def from_compiler(code: str, *, timeout: float = 20.0) -> CheckReport:
         if rule is None:
             continue
         report.findings.append(
-            Finding(rule=rule, line=line, code=_line_text(code, line),
-                    message=text, certain=True, tier=1)
+            Finding(
+                rule=rule,
+                line=line,
+                code=_line_text(code, line),
+                message=text,
+                certain=True,
+                tier=1,
+            )
         )
     return report
 
@@ -229,9 +241,17 @@ def from_cppcheck(code: str, *, timeout: float = 30.0) -> list[Finding]:
         source.write_text(code, encoding="utf-8")
         try:
             completed = subprocess.run(
-                ["cppcheck", "--enable=style,warning", "--inline-suppr", "--quiet",
-                 "--template={file}:{line}:{id}:{message}", str(source)],
-                capture_output=True, text=True, timeout=timeout,
+                [
+                    "cppcheck",
+                    "--enable=style,warning",
+                    "--inline-suppr",
+                    "--quiet",
+                    "--template={file}:{line}:{id}:{message}",
+                    str(source),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
             )
         except (subprocess.TimeoutExpired, OSError):
             return []
@@ -244,14 +264,21 @@ def from_cppcheck(code: str, *, timeout: float = 30.0) -> list[Finding]:
         if rule is None:
             continue
         line = int(match.group("line"))
-        findings.append(Finding(
-            rule=rule, line=line, code=_line_text(code, line),
-            message=match.group("text").strip(), certain=True, tier=2,
-        ))
+        findings.append(
+            Finding(
+                rule=rule,
+                line=line,
+                code=_line_text(code, line),
+                message=match.group("text").strip(),
+                certain=True,
+                tier=2,
+            )
+        )
     return findings
 
 
 # --- tier 3: the parse tree -------------------------------------------------- #
+
 
 def _identifiers(node: Node) -> list[Node]:
     return list(cpp_parser.iter_descendants(node, {"identifier"}))
@@ -297,11 +324,15 @@ def unreachable_after_terminator(code: str, root: Node) -> list[Finding]:
                 continue
             if seen_terminator:
                 line = statement.start_point[0] + 1
-                findings.append(Finding(
-                    rule="unreachable_code", line=line, code=_line_text(code, line),
-                    message="this statement cannot be reached: the block already returned",
-                    certain=True,
-                ))
+                findings.append(
+                    Finding(
+                        rule="unreachable_code",
+                        line=line,
+                        code=_line_text(code, line),
+                        message="this statement cannot be reached: the block already returned",
+                        certain=True,
+                    )
+                )
                 break
             if statement.type in _TERMINATORS:
                 seen_terminator = True
@@ -335,11 +366,15 @@ def non_advancing_loop(code: str, root: Node) -> list[Finding]:
             continue
         if condition is None:
             line = loop.start_point[0] + 1
-            findings.append(Finding(
-                rule="infinite_loop", line=line, code=_line_text(code, line),
-                message="this loop has no condition and no way out of its body",
-                certain=True,
-            ))
+            findings.append(
+                Finding(
+                    rule="infinite_loop",
+                    line=line,
+                    code=_line_text(code, line),
+                    message="this loop has no condition and no way out of its body",
+                    certain=True,
+                )
+            )
             continue
         read = {cpp_parser.node_text(child) for child in _identifiers(condition)}
         if not read:
@@ -348,12 +383,18 @@ def non_advancing_loop(code: str, root: Node) -> list[Finding]:
             continue
         line = loop.start_point[0] + 1
         names = ", ".join(sorted(read))
-        findings.append(Finding(
-            rule="infinite_loop", line=line, code=_line_text(code, line),
-            message=(f"this loop cannot terminate: nothing in the body changes {names}, "
-                     "and the body has no break, return or throw"),
-            certain=True,
-        ))
+        findings.append(
+            Finding(
+                rule="infinite_loop",
+                line=line,
+                code=_line_text(code, line),
+                message=(
+                    f"this loop cannot terminate: nothing in the body changes {names}, "
+                    "and the body has no break, return or throw"
+                ),
+                certain=True,
+            )
+        )
     return findings
 
 
@@ -457,13 +498,17 @@ def constant_condition(code: str, root: Node) -> tuple[list[Finding], set[str]]:
                 if statement.child_by_field_name("consequence") is None:
                     continue
                 line = statement.start_point[0] + 1
-                message = (f"`{name}` is always {value} here, so the body of this if can "
-                           "never run")
+                message = f"`{name}` is always {value} here, so the body of this if can never run"
             consumed.add(name)
-            findings.append(Finding(
-                rule="dead_branch", line=line, code=_line_text(code, line),
-                message=message, certain=True,
-            ))
+            findings.append(
+                Finding(
+                    rule="dead_branch",
+                    line=line,
+                    code=_line_text(code, line),
+                    message=message,
+                    certain=True,
+                )
+            )
     return findings, consumed
 
 
@@ -504,12 +549,18 @@ def constant_used_once(code: str, root: Node, skip: set[str] | None = None) -> l
                 if uses.get(name, 0) != 2 or name in written or name in skip:
                     continue
                 line = declaration.start_point[0] + 1
-                findings.append(Finding(
-                    rule="constant_used_once", line=line, code=_line_text(code, line),
-                    message=(f"`{name}` holds the constant {cpp_parser.node_text(value_node)} "
-                             "and is read once; using the value directly removes the variable"),
-                    certain=True,
-                ))
+                findings.append(
+                    Finding(
+                        rule="constant_used_once",
+                        line=line,
+                        code=_line_text(code, line),
+                        message=(
+                            f"`{name}` holds the constant {cpp_parser.node_text(value_node)} "
+                            "and is read once; using the value directly removes the variable"
+                        ),
+                        certain=True,
+                    )
+                )
     return findings
 
 
@@ -530,6 +581,7 @@ def from_parse_tree(code: str) -> list[Finding]:
 
 
 # --- tier 4: a timeout, which is evidence rather than a proof ---------------- #
+
 
 def _signature_line(code: str, name: str) -> int:
     """The 1-based line the named function is declared on, or 1."""
@@ -573,17 +625,25 @@ def from_runtime(code: str, *, timeout: float = 10.0) -> list[Finding]:
     if output is not None or "longer than" not in error:
         return []
     line = _signature_line(code, signature.name)
-    return [Finding(
-        rule="does_not_terminate", line=line, code=_line_text(code, line),
-        message=(f"{signature.name} did not finish within {timeout:g}s on input "
-                 f"{cases[0]}; it may not terminate"),
-        # Evidence, not proof: a slow program and a non-terminating one look
-        # identical from outside.
-        certain=False, tier=4,
-    )]
+    return [
+        Finding(
+            rule="does_not_terminate",
+            line=line,
+            code=_line_text(code, line),
+            message=(
+                f"{signature.name} did not finish within {timeout:g}s on input "
+                f"{cases[0]}; it may not terminate"
+            ),
+            # Evidence, not proof: a slow program and a non-terminating one look
+            # identical from outside.
+            certain=False,
+            tier=4,
+        )
+    ]
 
 
 # --- all four together ------------------------------------------------------- #
+
 
 def tiers_available() -> dict[int, bool]:
     """Which tiers can actually run here, so a caller need not imply all four."""

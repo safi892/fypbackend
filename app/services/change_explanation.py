@@ -127,11 +127,15 @@ def explain(original: str, rewritten: str, findings: list[Finding]) -> list[Chan
             for index in range(i1, i2):
                 number, text, comparable = before[index]
                 why = reasons.get(comparable) or reasons.get(text)
-                changes.append(Change(
-                    kind="removed", line=number, code=text,
-                    reason=why.message if why else None,
-                    rule=why.rule if why else None,
-                ))
+                changes.append(
+                    Change(
+                        kind="removed",
+                        line=number,
+                        code=text,
+                        reason=why.message if why else None,
+                        rule=why.rule if why else None,
+                    )
+                )
         if tag in ("insert", "replace"):
             for index in range(j1, j2):
                 number, text, _ = after[index]
@@ -236,11 +240,14 @@ def unified(original: str, rewritten: str, *, context: int = 2) -> list[DiffRow]
             for index in span:
                 old_number, text, _ = before[index]
                 new_number = j1 + (index - i1)
-                rows.append(DiffRow(
-                    kind="context", old_line=old_number,
-                    new_line=after[new_number][0] if new_number < len(after) else None,
-                    text=text,
-                ))
+                rows.append(
+                    DiffRow(
+                        kind="context",
+                        old_line=old_number,
+                        new_line=after[new_number][0] if new_number < len(after) else None,
+                        text=text,
+                    )
+                )
             continue
         for index in range(i1, i2):
             number, text, _ = before[index]

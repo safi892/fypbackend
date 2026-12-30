@@ -115,19 +115,19 @@ def extract_function_description(
             clean = m.group(0).strip('`"').strip()
             clean = re.sub(
                 r'^[`"]*' + re.escape(fn_name) + r'[`"]*\s*[:–-]?\s*',
-                '',
+                "",
                 clean,
                 flags=re.IGNORECASE,
             )
-            clean = clean.rstrip(' .;,')
+            clean = clean.rstrip(" .;,")
             if clean:
                 return clean[:1].upper() + clean[1:] + "."
 
     # Pattern 2: Single-function submission with Purpose field
     if total_functions == 1:
-        purpose_m = re.search(r'Purpose:\s*([^\n;]+)', text, re.IGNORECASE)
+        purpose_m = re.search(r"Purpose:\s*([^\n;]+)", text, re.IGNORECASE)
         if purpose_m:
-            clean = purpose_m.group(1).strip().rstrip(' .;,')
+            clean = purpose_m.group(1).strip().rstrip(" .;,")
             if clean:
                 return clean[:1].upper() + clean[1:] + "."
 
@@ -172,14 +172,14 @@ def extract_function_process(
         return "Initializes program execution and coordinates operations."
 
     if total_functions == 1:
-        algo_m = re.search(r'Algorithm:\s*([^\n]+)', text, re.IGNORECASE)
+        algo_m = re.search(r"Algorithm:\s*([^\n]+)", text, re.IGNORECASE)
         if algo_m:
             algo_text = algo_m.group(1).strip()
             if 10 < len(algo_text) <= 250:
-                return algo_text.rstrip(' .;,') + "."
-            sentences = re.split(r'(?<=[.!?])\s+', algo_text)
+                return algo_text.rstrip(" .;,") + "."
+            sentences = re.split(r"(?<=[.!?])\s+", algo_text)
             if sentences:
-                short = " ".join(sentences[:2]).strip().rstrip(' .;,')
+                short = " ".join(sentences[:2]).strip().rstrip(" .;,")
                 if short:
                     return short + "."
 
@@ -188,9 +188,7 @@ def extract_function_process(
     is_rec = _is_recursive(fn_node, fn_name)
     loop_depth = _max_loop_depth(body) if body else 0
     loops = list(cpp_parser.iter_descendants(body, _LOOP_TYPES)) if body else []
-    conditionals = (
-        list(cpp_parser.iter_descendants(body, _CONDITION_TYPES)) if body else []
-    )
+    conditionals = list(cpp_parser.iter_descendants(body, _CONDITION_TYPES)) if body else []
 
     if calls:
         calls_str = ", ".join(calls)
@@ -241,9 +239,7 @@ def attach_function_doc_comments(
 
     fn_nodes.sort(key=lambda n: n.start_point[0])
     lines = code.splitlines()
-    existing_before = {
-        a.line for a in anchors if getattr(a, "placement", "inline") == "before"
-    }
+    existing_before = {a.line for a in anchors if getattr(a, "placement", "inline") == "before"}
 
     result_anchors = list(anchors)
     total_fns = len(fn_nodes)

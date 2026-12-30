@@ -146,9 +146,7 @@ def get_history_entry(user_id: int, entry_id: int) -> HistoryEntry | None:
         created_at=row["created_at"],
         optimized_code=row["optimized_code"] if row["optimized_code"] is not None else None,
         optimization_verified=(
-            bool(row["optimization_verified"])
-            if row["optimization_verified"] is not None
-            else None
+            bool(row["optimization_verified"]) if row["optimization_verified"] is not None else None
         ),
         speedup=float(row["speedup"]) if row["speedup"] is not None else None,
         optimization_note=(

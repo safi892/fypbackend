@@ -14,9 +14,7 @@ from app.core.compiler import find_cxx_compiler
 from app.model_processing.equivalence import check, parse_signature
 from app.services import optimization_service
 
-needs_compiler = pytest.mark.skipif(
-    find_cxx_compiler() is None, reason="needs a C++ compiler"
-)
+needs_compiler = pytest.mark.skipif(find_cxx_compiler() is None, reason="needs a C++ compiler")
 
 
 # ===========================================================================
@@ -225,10 +223,10 @@ def test_f_optimize_checked_returns_iterative_stack_rewrite():
 #     The optimizer must handle a file with multiple functions.
 # ===========================================================================
 
-MULTI_FUNCTION_CODE = F"{R_RECURSIVE}\n\n{F_RECURSIVE}"
+MULTI_FUNCTION_CODE = f"{R_RECURSIVE}\n\n{F_RECURSIVE}"
 
 # Optimized version: r replaced with linear scan, f unrolled to loops
-MULTI_FUNCTION_OPTIMIZED = F"{R_LINEAR_SCAN}\n\n{F_ITERATIVE}"
+MULTI_FUNCTION_OPTIMIZED = f"{R_LINEAR_SCAN}\n\n{F_ITERATIVE}"
 
 
 def test_multi_function_file_parses():
@@ -321,4 +319,3 @@ int f(int n) {
     assert not verdict.equivalent
     assert "omitted function" in verdict.reason
     assert "g" in verdict.reason and "h" in verdict.reason
-

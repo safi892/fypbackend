@@ -1,5 +1,5 @@
 """Run from fyp_backend folder:
-    python3 docs/defense_tasks/27_db_crud_and_safe_alter/inspect_db.py
+python3 docs/defense_tasks/27_db_crud_and_safe_alter/inspect_db.py
 """
 
 import sqlite3

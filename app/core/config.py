@@ -139,6 +139,7 @@ MODEL_BACKEND = os.getenv("MODEL_BACKEND", "cpp_reviewer_gguf")
 # and the two silently fighting over the socket is a confusing way to find out.
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8081")
 
+
 # The GGUF weights, inside the project so a checkout is all a teammate needs.
 # Resolved from BASE_DIR rather than the working directory, so the path holds
 # wherever the server is launched from.
@@ -157,12 +158,15 @@ def _resolve_llama_model_path() -> str:
             return str(candidate)
     return str(candidates[0])
 
+
 LLAMA_MODEL_PATH = _resolve_llama_model_path()
 # Threads for llama-server. 0 lets it choose.
 LLAMA_THREADS = int(os.getenv("LLAMA_THREADS", "8"))
 LLAMA_CONTEXT = int(os.getenv("LLAMA_CONTEXT", "4096"))
 _raw_llama_timeout = os.getenv("LLAMA_TIMEOUT", "").strip()
-LLAMA_TIMEOUT: float | None = float(_raw_llama_timeout) if _raw_llama_timeout and float(_raw_llama_timeout) > 0 else None
+LLAMA_TIMEOUT: float | None = (
+    float(_raw_llama_timeout) if _raw_llama_timeout and float(_raw_llama_timeout) > 0 else None
+)
 LLAMA_MAX_NEW_TOKENS = int(os.getenv("LLAMA_MAX_NEW_TOKENS", "900"))
 # Chunk budget for whole-file annotation. Matches the training distribution:
 # the model saw functions of roughly fifteen lines and answers those best.

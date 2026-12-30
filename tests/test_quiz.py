@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+# import uuid
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,13 @@ def _register(client: TestClient, name: str) -> tuple[dict[str, str], int]:
     email = f"{name.lower()}@example.com"
     resp = client.post(
         "/auth/register",
-        json={"name": name, "email": email, "password": "password123", "confirm_password": "password123"},
+        json={
+            "name": name,
+            "email": email,
+            # "phone": f"03{uuid.uuid4().hex[:10]}",
+            "password": "password123",
+            "confirm_password": "password123",
+        },
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
@@ -129,11 +136,14 @@ def test_quiz_end_to_end_and_report_counts(client: TestClient) -> None:
     assert created.json()["assigned_count"] == 3
 
     # Stranger cannot submit or view report
-    assert client.post(
-        f"/quizzes/{quiz_id}/submit",
-        headers=stranger_h,
-        json={"code": "int main(){return 0;}"},
-    ).status_code == 404
+    assert (
+        client.post(
+            f"/quizzes/{quiz_id}/submit",
+            headers=stranger_h,
+            json={"code": "int main(){return 0;}"},
+        ).status_code
+        == 404
+    )
     assert client.get(f"/quizzes/{quiz_id}/report", headers=alice_h).status_code == 404
 
     # Alice submits uncompilable code
@@ -196,7 +206,10 @@ def test_quiz_end_to_end_and_report_counts(client: TestClient) -> None:
     assert attempts[1]["attempt_number"] == 1
     assert attempts[1]["file_name"] == "bob.cpp"
     # Non-teacher cannot view student submission history
-    assert client.get(f"/quizzes/{quiz_id}/report/{bob_id}/history", headers=alice_h).status_code == 404
+    assert (
+        client.get(f"/quizzes/{quiz_id}/report/{bob_id}/history", headers=alice_h).status_code
+        == 404
+    )
 
 
 def test_quiz_no_resubmit_and_duplicate_detection(client: TestClient) -> None:
@@ -220,9 +233,18 @@ def test_quiz_no_resubmit_and_duplicate_detection(client: TestClient) -> None:
     # Same AST logic with renamed variables -> Type-2 clone
     code2 = "int add(int x, int y) {\n    return x + y;\n}\nint main() { return add(1, 2); }"
 
-    assert client.post(f"/quizzes/{quiz_id}/submit", headers=s1_h, json={"code": code1}).status_code == 200
-    assert client.post(f"/quizzes/{quiz_id}/submit", headers=s1_h, json={"code": code1}).status_code == 409
-    assert client.post(f"/quizzes/{quiz_id}/submit", headers=s2_h, json={"code": code2}).status_code == 200
+    assert (
+        client.post(f"/quizzes/{quiz_id}/submit", headers=s1_h, json={"code": code1}).status_code
+        == 200
+    )
+    assert (
+        client.post(f"/quizzes/{quiz_id}/submit", headers=s1_h, json={"code": code1}).status_code
+        == 409
+    )
+    assert (
+        client.post(f"/quizzes/{quiz_id}/submit", headers=s2_h, json={"code": code2}).status_code
+        == 200
+    )
 
     report = client.get(f"/quizzes/{quiz_id}/report", headers=teacher_h).json()
     assert report["duplicate_count"] == 2

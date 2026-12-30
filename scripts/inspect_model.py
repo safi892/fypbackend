@@ -122,7 +122,7 @@ SAMPLES: list[tuple[str, str, str]] = [
         "hard",
         "permutations_recursive",
         "void permute(int a[], int l, int r) {\n"
-        "    if (l == r) { for (int i = 0; i <= r; i++) printf(\"%d \", a[i]); printf(\"\\n\"); return; }\n"
+        '    if (l == r) { for (int i = 0; i <= r; i++) printf("%d ", a[i]); printf("\\n"); return; }\n'
         "    for (int i = l; i <= r; i++) { int t = a[l]; a[l] = a[i]; a[i] = t; permute(a, l + 1, r); "
         "int u = a[l]; a[l] = a[i]; a[i] = u; }\n}",
     ),
@@ -132,7 +132,7 @@ SAMPLES: list[tuple[str, str, str]] = [
         "void twoSum(int a[], int n, int target) {\n"
         "    for (int i = 0; i < n; i++)\n"
         "        for (int j = i + 1; j < n; j++)\n"
-        "            if (a[i] + a[j] == target) { printf(\"%d %d\\n\", i, j); return; }\n}",
+        '            if (a[i] + a[j] == target) { printf("%d %d\\n", i, j); return; }\n}',
     ),
     (
         "hard",
@@ -253,8 +253,10 @@ def inspect_one(label: str, code: str, raw_only: bool = False) -> dict[str, obje
     )
 
     total_ms = (t_analysis + t_model) * 1000
-    print(f"    [total] {total_ms:.1f} ms "
-          f"(analysis {t_analysis * 1000:.1f} + model {t_model * 1000:.1f})")
+    print(
+        f"    [total] {total_ms:.1f} ms "
+        f"(analysis {t_analysis * 1000:.1f} + model {t_model * 1000:.1f})"
+    )
 
     if DEBUG_MODEL:
         print("-" * 78)

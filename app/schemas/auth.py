@@ -13,6 +13,7 @@ class RegisterRequest(BaseModel):
         description="Password confirmation",
         validation_alias=AliasChoices("confirm_password", "confirmPassword"),
     )
+    # phone: str = Field(..., min_length=1, description="User phone number")
 
 
 class LoginRequest(BaseModel):
@@ -24,6 +25,7 @@ class AuthUser(BaseModel):
     id: int
     name: str
     email: str
+    # phone: str | None = None
 
 
 class AuthResponse(BaseModel):

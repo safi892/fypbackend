@@ -93,6 +93,7 @@ def test_validation_offers_no_fix_when_there_is_none_to_trust(client):
 
 # --- the browser bug the Python suite cannot see ----------------------------- #
 
+
 def test_optimize_only_variables_are_not_used_in_the_analyze_handler():
     """`optData` and `defects` exist only after the /optimize call.
 
@@ -107,8 +108,7 @@ def test_optimize_only_variables_are_not_used_in_the_analyze_handler():
     source = Path(__file__).resolve().parents[1] / "app" / "web" / "app.js"
     lines = source.read_text(encoding="utf-8").split("\n")
     optimize_call = next(
-        index for index, line in enumerate(lines)
-        if "await request('/optimize'" in line
+        index for index, line in enumerate(lines) if "await request('/optimize'" in line
     )
     early = [
         index + 1

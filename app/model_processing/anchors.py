@@ -214,12 +214,8 @@ def render_commented_code(code: str, anchors: list[Anchor]) -> str:
             out.append(line)
             continue
 
-        before_anchors = [
-            a for a in line_anchors if getattr(a, "placement", "inline") == "before"
-        ]
-        inline_anchors = [
-            a for a in line_anchors if getattr(a, "placement", "inline") != "before"
-        ]
+        before_anchors = [a for a in line_anchors if getattr(a, "placement", "inline") == "before"]
+        inline_anchors = [a for a in line_anchors if getattr(a, "placement", "inline") != "before"]
 
         indent = line[: len(line) - len(line.lstrip())]
         for a in before_anchors:

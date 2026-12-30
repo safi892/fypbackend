@@ -1,5 +1,5 @@
 """Run from fyp_backend folder:
-    python3 docs/defense_tasks/26_db_daily_and_recent_activity/run_queries.py
+python3 docs/defense_tasks/26_db_daily_and_recent_activity/run_queries.py
 """
 
 import sqlite3

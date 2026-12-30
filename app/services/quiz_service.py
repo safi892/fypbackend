@@ -90,7 +90,9 @@ def create_quiz(teacher: AuthUser, payload: CreateQuizRequest) -> QuizSummary:
     rules = list(dict.fromkeys(r.strip().lower() for r in payload.required_rules if r.strip()))
     student_ids = list(dict.fromkeys(sid for sid in payload.student_ids if sid != teacher.id))
     if not student_ids:
-        raise HTTPException(status_code=400, detail="Select at least one other user to assign the quiz")
+        raise HTTPException(
+            status_code=400, detail="Select at least one other user to assign the quiz"
+        )
 
     now = _utc_now()
     with get_db_lock():
@@ -232,7 +234,9 @@ def get_quiz_detail(user_id: int, quiz_id: int) -> QuizDetailResponse:
     )
 
 
-def submit_solution(student: AuthUser, quiz_id: int, payload: SubmitQuizRequest) -> QuizSubmissionResult:
+def submit_solution(
+    student: AuthUser, quiz_id: int, payload: SubmitQuizRequest
+) -> QuizSubmissionResult:
     with get_db_lock():
         with get_db_connection() as connection:
             quiz_row = connection.execute(

@@ -140,7 +140,7 @@ def _translate_lines_protecting_code(text: str, translate: Callable[[str], str])
     pieces = []
     for segment in text.splitlines(keepends=True):
         body = segment.rstrip("\r\n")
-        line_ending = segment[len(body):]
+        line_ending = segment[len(body) :]
         if not body.strip():
             pieces.append(segment)
             continue
@@ -167,6 +167,7 @@ def to_roman_urdu(text: str) -> str:
         return text
 
     try:
+
         def model_translate(masked: str) -> str:
             translated = _translate_with_model(masked)
             if translated is None:

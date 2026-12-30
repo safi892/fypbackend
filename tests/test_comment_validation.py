@@ -150,14 +150,11 @@ def test_a_loop_action_claim_on_return_statement_is_rejected():
     assert report.rejections[0].rule == "statement"
 
 
-
 # --- rule: a name cited as code that the function never mentions --------------- #
 
 
 def test_a_cited_name_the_function_never_mentions_is_rejected():
-    report = validate(
-        NO_LOOP, [anchor(3, "int total = a + b;", "the cached merge_sort(a) result")]
-    )
+    report = validate(NO_LOOP, [anchor(3, "int total = a + b;", "the cached merge_sort(a) result")])
 
     assert report.rejected == 1
     assert report.rejections[0].rule == "scope"

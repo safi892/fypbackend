@@ -238,18 +238,20 @@ def _cited_names(comment: str) -> set[str]:
     return {name for name in names if len(name) >= _MIN_CITED_NAME}
 
 
-_STATEMENT_TYPES = _LOOP_TYPES | _CONDITION_TYPES | {
-    "return_statement",
-    "break_statement",
-    "continue_statement",
-    "declaration",
-    "expression_statement",
-}
+_STATEMENT_TYPES = (
+    _LOOP_TYPES
+    | _CONDITION_TYPES
+    | {
+        "return_statement",
+        "break_statement",
+        "continue_statement",
+        "declaration",
+        "expression_statement",
+    }
+)
 
 
-def _scopes(
-    root: Node, code: str
-) -> tuple[dict[int, _Scope], _Scope, dict[int, set[str]]]:
+def _scopes(root: Node, code: str) -> tuple[dict[int, _Scope], _Scope, dict[int, set[str]]]:
     """Map every line covered by a function to that function's facts and statement types.
 
     Why smallest span wins: a method body sits inside a ``class_specifier``
@@ -299,4 +301,3 @@ def _scopes(
             by_line[line] = scope
 
     return by_line, whole_file, line_statements
-
