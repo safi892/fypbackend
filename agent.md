@@ -1,124 +1,244 @@
-# CLAUDE.md
+# AGENT.md — `fyp_backend` Complete Project Guide
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Single-file reference for AI models (including small local models) to understand the entire backend without reading every file.
 
-`docs/AI_CONTEXT.md` is the human-maintained version of this brief — keep the two in agreement when either changes.
+## 1. What This Project Is
 
-`docs/KNOWN_ISSUES.md` lists the defects found by review and not yet fixed, with the reasoning for each. Check it before reporting something as new, and delete an entry when you fix it rather than leaving it to rot.
+FastAPI backend (`app.main:app`, port `8000`) for a C++ code-review Android app and built-in browser playground (`app/web/`).
+- Analyzes C++ code (line-anchored comments, explanation, syntax/defect checks, optional Roman Urdu).
+- Optimizes C++ code (compiles and executes candidate vs original to verify equivalence).
+- Supports auth/sessions, history, response caching, multi-file duplicate removal, top-users leaderboard, in-place code sharing with edit history, and teacher coding quizzes with automated compile + AST/custom-rule reports.
+- Model training lives in a **separate repo** (`/Volumes/Data/fyp8th_clean`). This repo is API, schemas, auth, SQLite, deterministic checks, and serving.
 
-## What this is
+## 2. Two-Process Runtime & Key Config
 
-A FastAPI backend that reviews C++ for an Android client. `POST /analyze` publicly returns only the submitted code, commented code, explanation and `needs_review`; `POST /optimize` returns a faster rewrite that has been compiled and executed against the original. Auth and history live in SQLite.
+- **API process:** `uvicorn app.main:app` on port `8000` (override with `PORT`).
+- **Model server:** `llama-server` on port `8081` holding the GGUF model. The API calls `/completion` over `urllib` (no Python ML deps needed for the GGUF path).
+- **Config file:** `app/core/config.py` (reads `.env`).
+  - `MODEL_BACKEND`: `cpp_reviewer_gguf` (aliases `qwen_gguf`, `llm_gguf`) is current; `codet5` is legacy (optional extra). If `llama-server` is down, falls back to CodeT5.
+  - `DB_PATH`: SQLite file path (default `app.db`, not in git).
+  - `LLAMA_TIMEOUT`: `None` (no timeout).
+  - `SESSION_TTL_HOURS`: `0` (non-expiring sessions).
+  - `ROMAN_URDU_MODEL_PATH`: overrides `models/roman-model/t5-stage2-c`.
+- **C++ compiler:** Optional but recommended. Discovered by `app/core/compiler.py` (`CXX` env var, then `c++`, `g++`, `clang++`, `cl.exe`, `cl`). On Windows, prefer MinGW-w64 `g++` because Tier 1 defect warnings skip MSVC.
 
-Model training lives in a **separate project** at `/Volumes/Data/fyp8th_clean` (dataset, QLoRA training, evaluation, GGUF conversion). Only go there if the task is about training or the model itself — this repo is endpoints, schemas, auth, history and serving.
-
-## Commands
+## 3. Commands
 
 ```bash
-uv sync                                    # deps (or: pip install -e .)
-uv sync --extra codet5                     # +2 GB: in-process CodeT5 and Roman Urdu T5
+uv sync                                  # core deps
+uv sync --extra codet5                   # +2 GB: legacy CodeT5 & Roman Urdu T5
+./run_model_server.sh --bg               # start llama.cpp on :8081 (--status/--stop)
+./runserver.sh                           # start|stop|restart|status|logs API on :8000
+curl -s localhost:8000/ready | python3 -m json.tool
 
-./run_model_server.sh --bg                 # llama.cpp on 8081; --status / --stop
-./runserver.sh                             # the API; start|stop|restart|status|logs
-curl -s localhost:8000/ready | python3 -m json.tool   # names what is missing
-
-.venv/bin/python -m pytest -q              # model-backed tests need the model server
-.venv/bin/python scripts/eval_comment_validator.py    # what the comment rules catch
-.venv/bin/python -m pytest tests/test_qwen_backend.py::test_a_miscounted_anchor_is_moved_to_the_line_it_quotes
-.venv/bin/python -m pytest -p no:warnings  # the deprecation noise buries the summary line
-.venv/bin/python -m ruff check app         # clean
-.venv/bin/python -m mypy app               # 6 pre-existing errors (see below)
+.venv/bin/python -m pytest -q -p no:warnings
+.venv/bin/python -m pytest tests/test_quiz.py -v
+.venv/bin/python -m ruff check app       # ANN annotations required, line len 100
+.venv/bin/python -m mypy app             # 6 pre-existing errors (don't treat as regressions)
 ```
 
-`./runserver.sh test|lint|typecheck` wraps the same tools through `uv run`.
+Pre-existing mypy errors: `equivalence.py:143`, `qwen_service.py:134`, `health.py:73,78`, `model_service.py:64,66`.
+Tests stub model HTTP calls except `test_analyze_endpoint.py`. Compiler tests skip when no C++ compiler is found.
 
-Two things to know before believing a command failed:
+## 4. Directory & File Map
 
-- **Port.** `runserver.sh` defaults to `PORT=8000`. Set `PORT` to use a different port, and make sure the URL you test matches it.
-- **mypy is not clean.** Six strict-mode errors predate any current work, in `equivalence.py:143`, `qwen_service.py:134`, `health.py:73,78`, `model_service.py:64,66`. Fix them if you touch those lines; don't treat them as regressions you caused.
-
-Tests need no model — the HTTP call is stubbed everywhere except `test_analyze_endpoint.py`, which exercises the real pipeline and needs `run_model_server.sh --bg` (or a `MODEL_BACKEND` this machine actually has). Compiler-dependent tests skip themselves when `c++` is absent.
-
-## Architecture
-
-**Quizzes.** `app/routers/quiz.py` + `app/services/quiz_service.py` + `app/services/quiz_rule_checker.py` + `app/schemas/quiz.py`. Teachers assign C++ quizzes; submissions are compile-checked and checked against AST rules. The latest result is upserted in `quiz_submissions`, each attempt is recorded in `quiz_submission_history`, and duplicate matching is computed for the teacher report from latest submissions. See `docs/QUIZZES.md`.
-
-**Shares, in place.** `app/routers/share.py` + `app/services/share_service.py`. `POST /shares/{id}/return` mutates a share in place and appends a row to `code_share_updates`; `GET /shares/{id}/history` exposes the history. Both sides may update. See `docs/API.md` §6.
-
-
-**Two processes.** The API (`app.main:app`) defaults to port 8000 (`PORT` overrides it); `llama-server` owns 8081 and holds the GGUF in memory. The API never loads those weights — it POSTs to `/completion` over `urllib`, so the GGUF path pulls in no Python inference dependencies.
-
-**One switch, two engines.** `MODEL_BACKEND` in `.env` picks which engine answers `model_service.run_model()`:
-
-- `cpp_reviewer_gguf` (aliases `qwen_gguf`, `llm_gguf`) — current. `cpp_review_service` → llama-server → line-anchored comments.
-- `codet5` — legacy, in-process seq2seq. The checkpoint is no longer on this machine.
-
-When llama-server is down the review path falls back to CodeT5 rather than erroring, so a mobile client gets a degraded answer. If the fallback also fails, the *llama-server* error is what surfaces — "checkpoint not found" would name something the operator never chose.
-
-**Roman Urdu is backend-local now.** `translation_service.to_roman_urdu` first
-loads `models/roman-model/t5-stage2-c` (override with `ROMAN_URDU_MODEL_PATH`),
-the trained 61M-param T5 from the training repo. If it is missing or errors, the
-old frame translator still answers. Code placeholders are masked and restored
-around the model; if a placeholder is dropped, the English is returned rather
-than unsafe Roman Urdu. For `/analyze`, `output_language=roman_urdu` translates
-the main `explanation` and the comments appended in `commented_code`; code
-fields stay as submitted. The route's response filter currently returns
-`input_code`, `commented_code`, `explanation`, `needs_review`, `review_reasons`,
-and `functions`. Other internal fields such as static analysis, line comments,
-and anchor stats are computed but not exposed by that filter. Time and space
-complexity are stripped from the public explanation.
-
-**The `/analyze` pipeline** ([app/routers/analyze.py](app/routers/analyze.py)) is the orchestrator; services stay single-purpose:
-
+```text
+app/
+├── main.py                  # FastAPI app, CORS (*), mounts /static -> app/web/, GET /, GET /health, startup DB init, includes all 5 routers
+├── core/
+│   ├── config.py            # Environment settings (.env)
+│   ├── compiler.py          # Portable C++17 compiler discovery & command builders (GNU/Clang/MSVC)
+│   ├── database.py          # SQLite connection, _DB_LOCK, initialize_database(), idempotent migrations, cache/stats helpers
+│   └── security.py          # Password hashing (salt+hash), bearer_scheme
+├── routers/                 # HTTP layer only: parse request, call require_user(), delegate to services
+│   ├── analyze.py           # /defects, /validate-code, /analyze, /optimize, /analyze/history, /deduplicate, /users/top
+│   ├── auth.py              # /auth/*
+│   ├── health.py            # /ready
+│   ├── quiz.py              # /quizzes/*
+│   └── share.py             # /shares/*
+├── schemas/                 # Pydantic v2 request/response models (one file per domain)
+│   ├── analyze.py           # Analyze/Optimize/Defects/Validation schemas
+│   ├── auth.py              # Register/Login/AuthResponse/User
+│   ├── history.py           # History list/detail schemas
+│   ├── quiz.py              # Quiz create/submit/report/history schemas
+│   └── share.py             # Share create/return/list/stats/history schemas
+├── services/                # Business logic (single-purpose per file)
+│   ├── analyzer.py          # Tree-sitter static C++ analyzer (functions, loops, recursion, complexity facts)
+│   ├── auth_service.py      # Register, login, logout, require_user(authorization: str | None) -> AuthUser
+│   ├── change_explanation.py# Explains optimization diff lines using defect_checks reasons
+│   ├── comment_service.py   # Orchestrates line comments; bypasses repair when verified=True
+│   ├── cpp_review_service.py# Prompts & calls llama-server for GGUF review and optimization
+│   ├── deduplication_service.py # Multi-file Tree-sitter AST Type-2 clone detection & removal (brace-block fallback)
+│   ├── diff_service.py      # Line diffs between old/new code
+│   ├── documentation_service.py # Structured per-function docblocks
+│   ├── explanation_service.py   # Purpose/Input/Output/Algorithm summary (strips complexity publicly)
+│   ├── function_extractor.py    # Extracts C++ function ranges for per-function breakdown
+│   ├── history_service.py   # Saves/lists user analysis_history
+│   ├── model_service.py     # Engine switch (MODEL_BACKEND): GGUF vs legacy CodeT5
+│   ├── optimization_service.py  # Coordinates optimization candidates & equivalence results
+│   ├── quiz_rule_checker.py # Deterministic Tree-sitter AST + custom include:/exclude: rule checker
+│   ├── quiz_service.py      # Quiz CRUD, submit (compile + rules), history recording, teacher report + duplicate check
+│   ├── qwen_service.py      # Low-level HTTP client for llama-server /completion
+│   ├── review_service.py    # Computes needs_review & review_reasons
+│   ├── share_service.py     # Send/inbox/sent/read/in-place return/update history/soft-delete shares
+│   └── translation_service.py   # Roman Urdu T5 translator (masks code placeholders, falls back to English/frames)
+├── model_processing/        # Deterministic code/text machinery (no HTTP/DB)
+│   ├── anchors.py           # Relocates model comments by quoted text (line #s unreliable), rejects bad comments
+│   ├── autofix.py           # Small deterministic C++ fixes
+│   ├── code_formatting.py   # Formatting helpers
+│   ├── comment_rules.py     # Rule-based fallback comments
+│   ├── comment_validation.py# AST checks refuting false iteration/recursion/identifier claims
+│   ├── defect_checks.py     # Tier 1 compiler (-Wall -Wextra), Tier 2 cppcheck, Tier 3 AST, Tier 4 run timeout
+│   ├── equivalence.py       # Compiles & runs original vs optimized C++ on generated inputs
+│   ├── explanation_rules.py # Rule-based fallback explanations
+│   ├── frames.py            # Legacy Roman Urdu frame translator
+│   ├── function_comments.py # Attaches docblocks to functions
+│   ├── masking.py           # Masks/restores code tokens during translation
+│   ├── repair.py            # Repairs malformed model output
+│   ├── statement_comments.py# Statement-level comment helpers
+│   └── syntax_check.py      # Compiler syntax gate (skips cleanly if no compiler)
+├── parsers/
+│   ├── cpp_parser.py        # Tree-sitter C++ wrapper (parse, iter_descendants, node_text)
+│   └── cpp_chunking.py      # Splits long files into line-range chunks before model calls
+├── utils/text.py            # Shared string helpers
+└── web/                     # Browser testing UI served at GET / (index.html, app.js, style.css)
 ```
-static_analyze (tree-sitter, deterministic facts)
-  → model_service.run_model → cpp_review_service → llama-server
-       or legacy CodeT5 path; GGUF path repairs anchors and validates comments
-  → comment_service / explanation_service / review_service / documentation_service
-  → syntax gate (skipped when the backend anchored) → needs_review
-  → diff_service (only with old_code) → translation_service (only for roman_urdu)
-  → record_history
+
+## 5. API Endpoints
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/` | No | Browser playground (`app/web/index.html`) |
+| `GET` | `/health` | No | Cheap liveness probe (`{"status": "ok"}`) |
+| `GET` | `/ready` | No | Checks DB, model server, compiler |
+| `POST` | `/auth/register` | No | Create user (requires `name`, `email`, `password`, `confirm_password`) |
+| `POST` | `/auth/login` | No | Login, returns bearer `token` + `user` |
+| `GET` | `/auth/me` | Bearer | Current user info |
+| `POST` | `/auth/logout` | Bearer | Delete session token |
+| `POST` | `/analyze` | Optional | Comment, explain, document C++ code. Public response filtered to `input_code`, `commented_code`, `explanation`, `needs_review`, `review_reasons`, `functions`. Uses SHA-256 `response_cache`. Increments `analyze_count` when logged in. |
+| `POST` | `/optimize` | Optional | Rewrite + compile/run verify faster C++. Uses SHA-256 `response_cache`. Increments `optimize_count` when logged in. |
+| `POST` | `/defects` | No | Run deterministic defect tiers (1 compiler, 2 cppcheck, 3 AST, 4 timeout) |
+| `POST` | `/validate-code` | No | Quick code validity/compile check |
+| `GET` | `/analyze/history` | Bearer | Paginated user history |
+| `GET` | `/analyze/history/{entry_id}` | Bearer | Single history entry |
+| `POST` | `/deduplicate` | No | Multi-file Tree-sitter AST Type-2 duplicate detection & removal |
+| `GET` | `/users/top` | No | Leaderboard (`?sort_by=total\|optimize\|analyze&limit=10`) |
+| `POST` | `/shares` | Bearer | Send code snippet to `recipient_id` (optional `title`) |
+| `GET` | `/shares/recipients` | Bearer | List other users (optional `?q=name`) |
+| `GET` | `/shares/stats` | Bearer | Distinct sender/recipient & share counts |
+| `GET` | `/shares/inbox` | Bearer | Shares received by caller (paginated) |
+| `GET` | `/shares/sent` | Bearer | Shares sent by caller (paginated) |
+| `POST` | `/shares/{share_id}/read` | Bearer | Recipient marks share as read |
+| `POST` | `/shares/{share_id}/return` | Bearer | Update share **in place** + append to `code_share_updates` (both sender & recipient allowed) |
+| `GET` | `/shares/{share_id}/history` | Bearer | Edit history for a share (sender or recipient only) |
+| `DELETE` | `/shares/{share_id}` | Bearer | Soft-delete caller's side; hard-deletes row when both sides delete |
+| `POST` | `/quizzes` | Bearer | Teacher creates quiz with `required_rules`, `student_ids`, `allow_resubmit` |
+| `GET` | `/quizzes/created` | Bearer | Quizzes created by caller |
+| `GET` | `/quizzes/assigned` | Bearer | Quizzes assigned to caller |
+| `GET` | `/quizzes/{quiz_id}` | Bearer | Quiz detail + caller's latest submission |
+| `POST` | `/quizzes/{quiz_id}/submit` | Bearer | Submit C++ solution (compile check + rule check; returns 409 if `!allow_resubmit` & already submitted) |
+| `GET` | `/quizzes/{quiz_id}/report` | Bearer | Teacher report: counts, passing/errors, pending students, cross-student duplicate matches |
+| `GET` | `/quizzes/{quiz_id}/report/{student_id}/history` | Bearer | Teacher views all submission attempts for a student (newest first) |
+
+## 6. SQLite Schema (`app/core/database.py`)
+
+All tables are created in `initialize_database()` with `_DB_LOCK` and idempotent `ALTER TABLE` checks.
+
+- `users`: `id, name, email (UNIQUE), password_salt, password_hash, created_at, analyze_count, optimize_count`
+- `sessions`: `id, user_id, token (UNIQUE), created_at, expires_at`
+- `analysis_history`: `id, user_id, input_code, commented_code, explanation, source, created_at, optimized_code, optimization_verified, speedup, optimization_note`
+- `code_shares`: `id, sender_id, recipient_id, title, language, code, note, explanation, commented_code, created_at, read_at, deleted_by_sender, deleted_by_recipient, parent_share_id, returned_at`
+- `code_share_updates`: `id, share_id, updated_by, code, note, created_at`
+- `response_cache`: `id, endpoint, code_hash, response_json, created_at` — `UNIQUE(endpoint, code_hash)`
+- `quizzes`: `id, teacher_id, title, description, required_rules_json, allow_resubmit, created_at`
+- `quiz_assignments`: `quiz_id, student_id, assigned_at` — `PRIMARY KEY(quiz_id, student_id)`
+- `quiz_submissions`: `id, quiz_id, student_id, file_name, code, compiles, compile_error, rules_passed_json, rules_failed_json, rule_details_json, is_passing, attempt_count, submitted_at` — `UNIQUE(quiz_id, student_id)`
+- `quiz_submission_history`: `id, quiz_id, student_id, attempt_number, file_name, code, compiles, compile_error, rules_passed_json, rules_failed_json, is_passing, submitted_at`
+
+## 7. Core Workflows & Invariants
+
+- **`/analyze` pipeline:**
+  `static_analyze` → `model_service.run_model` (chunked GGUF via `llama-server` or legacy CodeT5) → anchor relocation & AST validation → `comment_service` / `explanation_service` / `review_service` / `documentation_service` → syntax gate (skipped if anchored) → `diff_service` (if `old_code`) → `translation_service` (if `roman_urdu`) → `record_history`.
+- **Anchoring invariant (`anchors.py`):** The model returns `{line, code, comment}` records, never rewritten source. Line numbers are unreliable (~25–43%), quotes are reliable (~100%). Comments are relocated by quoted line, bogus/refuted comments are dropped (`comment_validation.py`), and `commented_code` is always the user's verbatim lines plus `// comment`.
+- **`/optimize` fail-closed invariant:** `verified: true` only when execution equivalence passes against original. If the compiler is absent or equivalence cannot be proven, `verified: false` (check `changed` and `note`).
+- **Quiz rules (`quiz_rule_checker.py`):**
+  - 9 built-in AST/regex rules: `recursion`, `no_loops`, `linked_list`, `bst`, `array`, `vector`, `stack`, `queue`, `map`.
+  - `_RULE_ALIASES` maps common spellings (e.g. `"arrays"` → `"array"`, `"linked list"` → `"linked_list"`, `"binary search tree"` → `"bst"`).
+  - Custom rules: `include:<term>` (or plain term) requires `<term>` outside comments; `exclude:<term>` forbids `<term>` outside comments. Whole-word case-insensitive regex for `\w+` terms.
+- **Database pattern:** `app/core/database.py` defines `_DB_LOCK` internally and exports `get_db_lock() -> threading.Lock` and `get_db_connection() -> sqlite3.Connection`. External routers/services should use `with get_db_lock():` (not `with _DB_LOCK:`), always call `conn.commit()` after writes, and run compiler/HTTP calls **outside** the lock.
+- **Idempotent SQLite migrations:** When reading `PRAGMA table_info(<table>)`, the column name is **`row[1]`** (index `0` is `cid`, not the name):
+  ```python
+  cols = {row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+  if "my_col" not in cols:
+      conn.execute("ALTER TABLE users ADD COLUMN my_col TEXT")
+  ```
+
+## 8. How to Add a New Feature Safely
+
+Follow this exact order (matches `quiz` and `share` domains):
+
+1. **Schema (`app/schemas/<feature>.py`):** Define Pydantic v2 request/response models with field constraints (`min_length`, `max_length`, `ge`, `le`).
+2. **Database (`app/core/database.py`):** Add `CREATE TABLE IF NOT EXISTS ...` inside `initialize_database()` (plus any `CREATE INDEX IF NOT EXISTS`). If altering an existing table, check `PRAGMA table_info(table)` using `row[1]` (index `0` is `cid`) before `ALTER TABLE` so existing DBs migrate safely.
+3. **Service (`app/services/<feature>_service.py`):** Put all DB queries and business logic here. Use `with get_db_lock():` around writes, `with get_db_connection() as conn:` for connections, and always call `conn.commit()` after writes. Do slow work (LLM/compiler) outside the lock. Wrap optional side-effects (like stat increments) in `try/except` so they don't break core endpoints.
+4. **Router (`app/routers/<feature>.py`):** Create `router = APIRouter(prefix="/<feature>")`. For protected routes, add `dependencies=[Depends(bearer_scheme)]` and call `user = require_user(authorization)` **inside** the endpoint body (never inside `Depends(...)`). `require_user` returns `AuthUser`, so access `user.id` (not `user["id"]`). Always verify ownership before returning or mutating a row; return `404` for unauthorized access to another user's resource.
+5. **Register (`app/main.py`):** Import and call `app.include_router(<feature>_router)`.
+6. **Test (`tests/test_<feature>.py`):** Follow `tests/test_quiz.py`: use a `tmp_path` SQLite DB fixture (`monkeypatch` both `config.DB_PATH` and `database.DB_PATH`), call `database.initialize_database()`, register test users with `confirm_password`, and test happy path + permission/404/409 edge cases.
+7. **Verify:** Run `.venv/bin/python -m pytest tests/test_<feature>.py -v` and `.venv/bin/python -m ruff check app`.
+
+### Canonical Protected Endpoint Template
+
+```python
+from fastapi import APIRouter, Depends, Header, HTTPException
+
+from app.core.database import get_db_connection, get_db_lock
+from app.core.security import bearer_scheme
+from app.services.auth_service import require_user
+
+router = APIRouter()
+
+
+@router.delete(
+    "/analyze/history/{entry_id}",
+    dependencies=[Depends(bearer_scheme)],
+)
+def delete_history_entry(
+    entry_id: int,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    user = require_user(authorization)
+    with get_db_lock():
+        with get_db_connection() as conn:
+            cur = conn.execute(
+                "DELETE FROM analysis_history WHERE id = ? AND user_id = ?",
+                (entry_id, user.id),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="History entry not found")
+    return {"message": "History entry deleted"}
 ```
 
-The static facts feed the response and the rule-based services. On this path
-they reach no model prompt on the review path — `run_model` accepts the `analysis`
-argument but does not add those facts to the model prompt. The legacy CodeT5
-optimizer uses `build_optimization_prompt`; the current GGUF optimizer uses the
-task-specific prompts in `cpp_review_service`.
+### Common Mistakes (Do NOT do)
 
-`app/services/` owns tasks (each can later swap its rule engine for a model); `app/model_processing/` owns the deterministic text/code machinery (anchoring, equivalence, repair, syntax check); `app/parsers/` owns tree-sitter.
+- Do NOT put `Depends(require_user(authorization))` in the function signature.
+- Do NOT index `user["id"]`; use `user.id` (`AuthUser`).
+- Do NOT forget `Header` (`fastapi`), `bearer_scheme` (`app.core.security`), or `get_db_lock` (`app.core.database`).
+- Do NOT invent `sqlite3.connect("...")`; always use `get_db_connection()`.
+- Do NOT forget `conn.commit()` after `INSERT`/`UPDATE`/`DELETE`.
+- Do NOT use `row[0]` for `PRAGMA table_info(...)` column names; use `row[1]`.
+- Always return explicit generic types (e.g., `-> dict[str, str]`, not `-> dict`) to pass `ruff` ANN rules.
 
-## The invariant that explains most of the code
+### Common Feature Ideas & Where to Hook Them
+- **Edit a quiz after posting:** Add `UpdateQuizRequest` in `app/schemas/quiz.py`, `update_quiz()` in `app/services/quiz_service.py` (update row + re-run `quiz_rule_checker.check_rules()` on existing `quiz_submissions`), and `PATCH /quizzes/{quiz_id}` in `app/routers/quiz.py`.
+- **Add a new built-in quiz rule:** Add the rule name to `SUPPORTED_RULES` and an `elif rule == "..."` branch in `app/services/quiz_rule_checker.py` using `cpp_parser`, then add a test in `tests/test_quiz.py`.
+- **Add a user stat / leaderboard metric:** Add column + idempotent migration on `users` in `database.py`, increment via `increment_user_stat()`, and expose in `GET /users/top`.
+- **Add a new deterministic defect check:** Add it to `app/model_processing/defect_checks.py` (Tier 3 AST is portable and compiler-independent).
 
-The model returns comments as `{line, code, comment}` records, **not** a rewritten copy of the source. Each record quotes the line it describes, so it can be checked against the submission.
+## 9. Rules — Do Not Break
 
-Line **numbers** are unreliable (~25–43% correct); the **quotes** are not (~100%). So [anchors.py](app/model_processing/anchors.py) relocates each comment by its quoted text, drops anything quoting a line the user never wrote, and `render_commented_code` appends comments to the user's own lines. `commented_code` is therefore always the submitted source verbatim plus `// comment` — never a model reconstruction. Measured on a 138-line file: 42 proposed, 39 kept, 3 dropped, 29 line numbers silently corrected.
-
-This proves a comment is *attached correctly*. It does not prove the comment is *true* — on 46 hand-labelled comments, 5 were wrong while perfectly anchored. Don't describe the output as verified-correct.
-
-Three rules close part of that gap by discarding comments the code refutes — `_is_punctuation_only` and `_contradicts_its_line` in `anchors.py`, then [comment_validation.py](app/model_processing/comment_validation.py) on the AST (claims of iteration or recursion the tree denies; names cited as code the enclosing function never mentions). Measured by `scripts/eval_comment_validator.py`: **3 of the 5 rejected, 0 correct comments lost** — precision 1.00, recall 0.60. `anchor_stats.rejected_semantic` and `dropped_*` report every rejection; the fixture is 46 comments over two programs, enough to tune precision and not enough for a tight interval on the error rate.
-
-Two things about those rules resist tidying. Each is scoped to the enclosing **function**, not the anchored line: "iterates over the array" on a signature line is true of the function and false of the line, and the line-scoped version throws it away. And rule 3 only checks tokens the comment *writes as code* (underscore, camelCase, `name(`/`name[`), never comment words that merely match an identifier — real programs are full of variables called `path` and `next`, and matching on those rejects correct English. Precision is the constraint: a lost correct comment is visible, a missed wrong one only leaves the status quo.
-
-When `verified=True` reaches `comment_service`, repair and rule-based fallbacks are bypassed on purpose; they could only move the text away from what the user sent.
-
-## Things that look wrong and are not
-
-Sessions reliably try to tidy these away. Don't.
-
-- **~150 lines duplicated from the training repo** (anchoring, chunking). That repo pins `transformers` 4.57, this one pins 4.46, and this backend must stay independently deployable.
-- **`/health` and `/ready` are both present.** `/health` is the cheap liveness probe a load balancer polls; `/ready` touches disk and the inference server. Merging them makes the probe expensive.
-- **torch + transformers (~2 GB) are now an optional extra**, `uv sync --extra codet5`. Only the legacy CodeT5 engine and the in-process Roman Urdu T5 use them, both import them inside the functions that need them, and `model_service._import_ml` turns a missing install into the RuntimeError the router already renders as a 503. The core install is ~90 packages; `qwen_gguf` needs no Python packages of its own.
-- **Files are chunked before being sent.** The checkpoint saw ~15-line functions; a whole file fits neither its context nor its training distribution. Chunks are line ranges so mapping answers back to file coordinates is exact, and anchors are repaired *inside the chunk* before being shifted — a bare `return 0;` searched file-wide would attach to the wrong function.
-- **`/optimize` fails closed when it cannot assess a candidate.** It compares original and proposed code on generated inputs; a structural fallback may allow a candidate when execution comparison is unavailable. `verified: true` means execution checks passed; `verified: false` means equivalence was not established, so inspect `changed` and `note` rather than treating it as verified.
-
-## Constraints
-
-- **The `/analyze` public response is intentionally small.** The current route filter returns `input_code`, `commented_code`, `explanation`, `needs_review`, `review_reasons`, and `functions`. Keep internal/debug fields out of that response unless the Android client is updated with the change.
-- Python 3.11 (torch 2.0.1 has no 3.12/3.13 wheels) and `numpy<2` (torch 2.0.1 ABI) are both consequences of the torch pin, so they bind only when the `codet5` extra is installed. Documented in `pyproject.toml`.
-- ruff enforces `ANN` (annotations required) at line length 100; mypy runs strict.
-- Not in git: `models/` (the GGUF is shared out of band), `.env`, `app.db`, `logs/`.
-
-## Docstring convention
-
-Modules and non-trivial functions state **what problem this solves** and **why this design over the obvious alternative**, then `:param:` / `:return:` / `:raises:`. Roughly two-thirds of `app/` follows it. Match it — the "why" lines are how the deliberate oddities above stay defensible, and a session that strips them removes the only record of the measurement behind a decision.
+- Keep `/analyze` public response filtered to `input_code`, `commented_code`, `explanation`, `needs_review`, `review_reasons`, `functions` unless client apps are updated in lockstep.
+- Keep `/health` (cheap) and `/ready` (deep) separate.
+- Keep `torch` / `transformers` optional (`--extra codet5`), imported lazily inside functions that need them.
+- Keep files chunked before sending to llama-server, and repair anchors inside chunk coordinates before shifting.
+- Do not commit `models/`, `.env`, `app.db`, or `logs/`.
+- Docstring style: explain *what problem* and *why this design* over the obvious alternative.

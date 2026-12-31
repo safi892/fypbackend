@@ -21,6 +21,9 @@ from app.routers.auth import router as auth_router
 from app.routers.health import router as ready_router
 from app.routers.quiz import router as quiz_router
 from app.routers.share import router as share_router
+from app.routers.note import router as note_router
+
+# 2. With the other app.include_router(...) calls at the bottom:
 
 app = FastAPI(title="Code Analyzer API", version="0.2.0")
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -71,3 +74,5 @@ app.include_router(auth_router)
 app.include_router(share_router)
 app.include_router(quiz_router)
 app.include_router(ready_router)
+app.include_router(note_router)
+

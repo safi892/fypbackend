@@ -1,6 +1,6 @@
 # Paste inside initialize_database() in app/core/database.py right before connection.commit()
 
-            connection.execute(
+           connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS user_notes (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
