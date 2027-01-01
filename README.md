@@ -135,3 +135,21 @@ We designed and built a **Hybrid Neuro-Symbolic C++ Intelligence Architecture**:
 - [Optimization research notes](docs/OPTIMIZATION_PIPELINE.md) — Measured experiments plus proposed work; see the walkthrough for the current request flow.
 - [Android Integration](docs/ANDROID.md) — Retrofit/OkHttp guide for the mobile app.
 - [Coding Quizzes](docs/QUIZZES.md) — teacher quizzes, automated evaluation, per-student reports.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

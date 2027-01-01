@@ -38,7 +38,12 @@ from app.schemas.analyze import (
     OptimizeResponse,
     SuggestedFix,
 )
-from app.schemas.history import HistoryEntry, HistoryListResponse
+from app.schemas.history import (
+    HistoryDiffResponse,
+    HistoryEntry,
+    HistoryListResponse,
+    HistoryVersionsResponse,
+)
 from app.services import (
     change_explanation,
     comment_service,
@@ -57,11 +62,14 @@ from app.services.function_extractor import (
     extract_optimization_functions,
 )
 from app.services.history_service import (
+    diff_history_entries,
     get_history_entry,
     list_history,
+    list_history_versions,
     record_history,
     record_optimization,
 )
+from app.utils.text import strip_comments_preserve_lines
 
 router = APIRouter()
 
@@ -245,10 +253,17 @@ def analyze(
     if not validation.valid:
         raise HTTPException(status_code=422, detail=validation.message)
 
+    # Strip existing comments/docstrings before caching or sending to the LLM so
+    # re-analyzing already-commented code is faster, avoids truncation, and never
+    # echoes stale or duplicate comments. Deterministic checks still see clean code.
+    llm_code = strip_comments_preserve_lines(payload.code)
+    if not llm_code.strip():
+        llm_code = payload.code
+
     try:
         from app.core.database import get_cached_response
 
-        cached = get_cached_response("analyze", payload.code)
+        cached = get_cached_response("analyze", llm_code)
         if cached:
             return AnalyzeResponse.model_validate_json(cached)
     except Exception:
@@ -256,19 +271,19 @@ def analyze(
 
     # Phase 3 — deterministic static analysis (cheap; feeds the rule-based
     # services below, never a model prompt).
-    analysis = static_analyze(payload.code, language=payload.language)
+    analysis = static_analyze(llm_code, language=payload.language)
 
-    # Shared AI backend (CodeT5): a single inference returning raw sections.
+    # Shared AI backend: run on comment-stripped code for speed and accuracy.
     try:
-        raw = model_service.run_model(payload.code, analysis=analysis)
+        raw = model_service.run_model(llm_code, analysis=analysis)
     except (FileNotFoundError, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     # Task-specific NLP services (each owns its rule-engine / AI-model choice).
     commented_code = comment_service.generate(
-        payload.code, raw.commented_code, verified=raw.verified
+        llm_code, raw.commented_code, verified=raw.verified
     )
-    explanation = explanation_service.generate(payload.code, raw.explanation)
+    explanation = explanation_service.generate(llm_code, raw.explanation)
     suggestions = review_service.generate_suggestions(analysis)
     documentation = documentation_service.generate(analysis)
 
@@ -318,12 +333,12 @@ def analyze(
         if raw.verified and raw.line_comments:
             line_comment_items = _translated_line_comments(raw.line_comments)
             commented_code = render_commented_code(
-                payload.code,
+                llm_code,
                 [_anchor_from_item(item) for item in line_comment_items],
             )
 
     fn_analyses = extract_analysis_functions(
-        code=payload.code,
+        code=llm_code,
         commented_code=commented_code,
         analysis=analysis,
         docs=documentation,
@@ -354,6 +369,8 @@ def analyze(
             commented_code=response.commented_code,
             explanation=response.explanation,
             source=payload.source,
+            title=payload.title,
+            parent_id=payload.parent_id,
         )
         try:
             from app.core.database import increment_user_stat
@@ -365,7 +382,7 @@ def analyze(
     try:
         from app.core.database import set_cached_response
 
-        set_cached_response("analyze", payload.code, response.model_dump_json())
+        set_cached_response("analyze", llm_code, response.model_dump_json())
     except Exception:
         pass
 
@@ -600,6 +617,8 @@ def optimize(
             commented_code=commented_code or optimized_code,
             explanation=explanation_text,
             source=payload.source,
+            title=payload.title,
+            parent_id=payload.parent_id,
         )
         try:
             from app.core.database import increment_user_stat
@@ -652,6 +671,41 @@ def analyze_history(
     user = require_user(authorization)
     items, total = list_history(user_id=user.id, limit=limit, offset=offset)
     return HistoryListResponse(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get(
+    "/analyze/history/diff",
+    response_model=HistoryDiffResponse,
+    dependencies=[Depends(bearer_scheme)],
+)
+def analyze_history_diff(
+    old_id: int = Query(..., gt=0),
+    new_id: int = Query(..., gt=0),
+    authorization: str | None = Header(default=None),
+) -> HistoryDiffResponse:
+    """Compare two history versions (function-level AST delta + line-by-line diff)."""
+    user = require_user(authorization)
+    result = diff_history_entries(user_id=user.id, old_id=old_id, new_id=new_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="One or both history entries not found")
+    return result
+
+
+@router.get(
+    "/analyze/history/{entry_id}/versions",
+    response_model=HistoryVersionsResponse,
+    dependencies=[Depends(bearer_scheme)],
+)
+def analyze_history_versions(
+    entry_id: int,
+    authorization: str | None = Header(default=None),
+) -> HistoryVersionsResponse:
+    """Return every version (v1, v2, v3...) linked to `entry_id`, newest first."""
+    user = require_user(authorization)
+    result = list_history_versions(user_id=user.id, entry_id=entry_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="History entry not found")
+    return result
 
 
 @router.get(

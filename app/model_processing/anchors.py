@@ -236,8 +236,24 @@ def render_commented_code(code: str, anchors: list[Anchor]) -> str:
                     out.append(f"{indent}// {stripped}")
 
         if inline_anchors:
-            joined = "; ".join(a.comment.rstrip(" .") for a in inline_anchors)
-            out.append(f"{line}  // {joined}" if line.strip() else line)
+            # Avoid duplicating inline comments when already-commented code is re-analyzed.
+            existing_comment = ""
+            if "//" in line:
+                existing_comment = line.split("//", 1)[1].strip().lower()
+            unique_comments: list[str] = []
+            seen: set[str] = set()
+            for a in inline_anchors:
+                text = a.comment.rstrip(" .").strip()
+                norm = text.lower()
+                if not text or norm in seen or (existing_comment and norm in existing_comment):
+                    continue
+                seen.add(norm)
+                unique_comments.append(text)
+            if unique_comments and line.strip():
+                joined = "; ".join(unique_comments)
+                out.append(f"{line}  // {joined}")
+            else:
+                out.append(line)
         else:
             out.append(line)
     return "\n".join(out)

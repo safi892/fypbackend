@@ -117,6 +117,12 @@ class AnalyzeRequest(BaseModel):
     old_code: str | None = Field(
         None, description="Previous version of the code for change analysis"
     )
+    title: str | None = Field(
+        None, max_length=200, description="User-provided title or file name for history"
+    )
+    parent_id: int | None = Field(
+        None, description="Previous or root history entry ID to link as a new version"
+    )
 
 
 class FunctionInfo(BaseModel):
@@ -302,6 +308,12 @@ class OptimizeRequest(BaseModel):
     source: str | None = Field(None, description="Client identifier, e.g. mobile")
     language: str = Field("cpp", description="Source language (currently cpp)")
     mode: str = Field("auto", description="Optimization mode: auto | loop | dp")
+    title: str | None = Field(
+        None, max_length=200, description="User-provided title or file name for history"
+    )
+    parent_id: int | None = Field(
+        None, description="Previous or root history entry ID to link as a new version"
+    )
 
 
 class ChangeExplanation(BaseModel):

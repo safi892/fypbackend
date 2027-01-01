@@ -15,6 +15,50 @@ import re
 _WHITESPACE = re.compile(r"\s+")
 
 
+def strip_comments_preserve_lines(code: str) -> str:
+    """Remove C/C++ comments using only the Tree-sitter C++ AST (no regex).
+
+    Deletes only real ``comment`` nodes by exact UTF-8 byte range, so all real
+    code, string literals, and raw strings (``R"(...)"``) remain untouched.
+    If Tree-sitter is unavailable, returns the code unchanged.
+    """
+    from app.parsers import cpp_parser
+
+    root = cpp_parser.parse(code)
+    if root is None:
+        return code.strip()
+
+    raw = code.encode("utf-8")
+    spans = sorted(
+        (node.start_byte, node.end_byte)
+        for node in cpp_parser.iter_descendants(root, {"comment"})
+    )
+    if not spans:
+        return code.strip()
+
+    parts: list[bytes] = []
+    cursor = 0
+    for start, end in spans:
+        if start < cursor:
+            continue
+        parts.append(raw[cursor:start])
+        cursor = end
+    parts.append(raw[cursor:])
+    cleaned = b"".join(parts).decode("utf-8", errors="replace")
+
+    # Collapse extra blank lines left behind by removed block/line comments (max 1 blank line).
+    out_lines: list[str] = []
+    prev_blank = False
+    for line in cleaned.split("\n"):
+        trimmed = line.rstrip()
+        is_blank = trimmed == ""
+        if is_blank and prev_blank:
+            continue
+        out_lines.append(trimmed)
+        prev_blank = is_blank
+    return "\n".join(out_lines).strip()
+
+
 def normalize_whitespace(text: str) -> str:
     """Collapse all runs of whitespace into single spaces and trim ends.
 

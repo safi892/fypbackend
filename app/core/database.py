@@ -68,6 +68,9 @@ def initialize_database() -> None:
                      optimization_verified INTEGER,
                      speedup REAL,
                      optimization_note TEXT,
+                     title TEXT,
+                     parent_id INTEGER,
+                     version INTEGER NOT NULL DEFAULT 1,
                      FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
                  )
                  """
@@ -85,10 +88,24 @@ def initialize_database() -> None:
                 connection.execute("ALTER TABLE analysis_history ADD COLUMN speedup REAL")
             if "optimization_note" not in existing_cols:
                 connection.execute("ALTER TABLE analysis_history ADD COLUMN optimization_note TEXT")
+            if "title" not in existing_cols:
+                connection.execute("ALTER TABLE analysis_history ADD COLUMN title TEXT")
+            if "parent_id" not in existing_cols:
+                connection.execute("ALTER TABLE analysis_history ADD COLUMN parent_id INTEGER")
+            if "version" not in existing_cols:
+                connection.execute(
+                    "ALTER TABLE analysis_history ADD COLUMN version INTEGER NOT NULL DEFAULT 1"
+                )
             connection.execute(
                 """
                  CREATE INDEX IF NOT EXISTS idx_analysis_history_user_id
                  ON analysis_history (user_id)
+                 """
+            )
+            connection.execute(
+                """
+                 CREATE INDEX IF NOT EXISTS idx_analysis_history_parent_id
+                 ON analysis_history (parent_id)
                  """
             )
             connection.execute(
