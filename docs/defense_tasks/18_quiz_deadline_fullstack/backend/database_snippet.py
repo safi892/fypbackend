@@ -1,3 +1,12 @@
+# ============================================================
+# FILE: fyp_backend/app/core/database.py
+#
+# FIND (keep this existing line inside initialize_database()):
+#             connection.commit()
+#
+# PASTE THE CODE BELOW DIRECTLY ABOVE `connection.commit()` (keep 12 spaces indent):
+# ============================================================
+
 # Paste inside initialize_database() in app/core/database.py right before connection.commit()
 
             quiz_cols = {

@@ -42,4 +42,15 @@ Each folder below is **self-contained** with a `README.md` and **full, ready-to-
 | `27_db_crud_and_safe_alter/` | The 5 core SQL commands (`SELECT/INSERT/UPDATE/DELETE/ALTER`) + `inspect_db.py` |
 | `28_db_common_sql_patterns_cheat/` | Plain-English SQL translator ("If supervisor says X → run this") |
 
+## Senior Supervisor Deep-Understanding Tasks (Architecture, AST, Security & Viva Q&A)
+| Folder | What it tests |
+|---|---|
+| `29_supervisor_new_ast_quiz_rule/` | Add `for_loop` & `no_recursion` deterministic Tree-sitter AST rules to `quiz_rule_checker.py` |
+| `30_supervisor_change_password_auth/` | Secure `POST /auth/change-password` (PBKDF2 salt+hash + session invalidation) + Android dialog |
+| `31_supervisor_unread_badge_dashboard/` | Live unread badge reusing existing `GET /shares/stats` (no new endpoint) |
+| `32_supervisor_security_validation_audit/` | IDOR / ownership / input validation audit with runnable `TestClient` checks |
+| `33_supervisor_db_audit_log_fullstack/` | Relational `activity_logs` audit table + helper + Android timeline screen |
+| `34_supervisor_optimization_speedup_report/` | Verified vs unverified optimization speedup report (SQL + API + Compose card) |
+| `35_role_based_teacher_student_fullstack/` | Role-Based Access Control (`teacher` vs `student`): DB column, `require_role()` 403 guard, Android role selector & separate dashboard panels |
+
 Also see `../FYP_DEFENSE_CHEATSHEET.md` for offline `curl` commands, SQLite inspection one-liners, and common error fixes.

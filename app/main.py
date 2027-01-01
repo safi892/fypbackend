@@ -22,6 +22,7 @@ from app.routers.health import router as ready_router
 from app.routers.quiz import router as quiz_router
 from app.routers.share import router as share_router
 from app.routers.note import router as note_router
+from app.routers.structure import router as structure_router
 
 # 2. With the other app.include_router(...) calls at the bottom:
 
@@ -75,4 +76,5 @@ app.include_router(share_router)
 app.include_router(quiz_router)
 app.include_router(ready_router)
 app.include_router(note_router)
+app.include_router(structure_router)
 
